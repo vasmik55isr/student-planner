@@ -4,6 +4,7 @@ import * as D from './dates.js';
 import { $, newId, makeBtn, tint } from './ui.js';
 import { initSettings, openSettings } from './settings.js';
 import { ACADEMIC_TYPES, initImports, openSchedule, openAcademic, openAcademicItem } from './imports.js';
+import { initPlan, openTasks, openSuggestion } from './plan.js';
 
 // ---------- Настройки по умолчанию ----------
 
@@ -25,6 +26,8 @@ const state = {
   events: [],
   categories: [],
   academic: [],             // академический календарь: семестры, экзамены, каникулы, праздники
+  tasks: [],                // задания для AI-плана
+  suggestions: [],          // предложения AI, ещё не принятые (показываются пунктиром)
 };
 
 let editing = null;         // { ev, occDate } — какое событие сейчас открыто в окне
@@ -51,6 +54,10 @@ function occursOn(ev, iso) {
 
 function eventsOn(iso) {
   return state.events.filter((ev) => occursOn(ev, iso));
+}
+
+function suggestionsOn(iso) {
+  return state.suggestions.filter((s) => s.date === iso);
 }
 
 function academicOn(iso) {
@@ -104,7 +111,14 @@ function renderTitle(days) {
   }
 }
 
+function renderBanner() {
+  const n = state.suggestions.length;
+  $('#plan-banner').hidden = !n;
+  $('#plan-banner-text').textContent = `💡 Предложений AI: ${n}. Примите подходящие.`;
+}
+
 function render() {
+  renderBanner();
   document.querySelectorAll('[data-view]').forEach((b) =>
     b.classList.toggle('active', b.dataset.view === state.view));
 
@@ -196,7 +210,7 @@ function render() {
       openEventDialog(null, iso, min);
     });
 
-    for (const it of layoutDay(eventsOn(iso))) {
+    for (const it of layoutDay([...eventsOn(iso), ...suggestionsOn(iso)])) {
       col.appendChild(renderEvent(it, iso));
     }
 
@@ -217,21 +231,23 @@ function render() {
 
 function renderEvent(it, iso) {
   const { ev } = it;
-  const cat = categoryOf(ev.categoryId);
+  const sugg = !!ev.isSuggestion;   // предложение AI, ещё не принятое
+  const cat = categoryOf(sugg ? 'homework' : ev.categoryId);
   const el = document.createElement('button');
-  el.className = 'ev';
+  el.className = sugg ? 'ev ev-suggest' : 'ev';
   const height = Math.max((it.e - it.s) / 60 * HOUR_H - 2, 18);
   el.style.top = it.s / 60 * HOUR_H + 1 + 'px';
   el.style.height = height + 'px';
   el.style.left = `calc(${(it.col / it.cols) * 100}% + 1px)`;
   el.style.width = `calc(${100 / it.cols}% - 2px)`;
-  el.style.background = tint(cat.color, 0.18);
-  el.style.borderLeftColor = cat.color;
+  el.style.background = tint(cat.color, sugg ? 0.07 : 0.18);
+  if (sugg) el.style.borderColor = cat.color;
+  else el.style.borderLeftColor = cat.color;
 
   const title = document.createElement('span');
   title.className = 'ev-title';
   title.dir = 'auto';
-  title.textContent = (ev.repeat ? '↻ ' : '') + ev.title;
+  title.textContent = (sugg ? '💡 ' : ev.repeat ? '↻ ' : '') + ev.title;
   el.appendChild(title);
 
   if (height >= 32) {
@@ -240,7 +256,11 @@ function renderEvent(it, iso) {
     time.textContent = `${ev.start}–${ev.end}`;
     el.appendChild(time);
   }
-  el.addEventListener('click', (e) => { e.stopPropagation(); openEventDialog(ev, iso); });
+  el.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (sugg) openSuggestion(ev);
+    else openEventDialog(ev, iso);
+  });
   return el;
 }
 
@@ -516,6 +536,7 @@ function bindUI() {
   $('#menu-btn').addEventListener('click', () => $('#menu-dialog').showModal());
   $('#menu-close').addEventListener('click', () => $('#menu-dialog').close());
   const menuActions = {
+    tasks: openTasks,
     schedule: openSchedule,
     academic: openAcademic,
     categories: () => { catError(''); renderCats(); $('#cats-dialog').showModal(); },
@@ -539,11 +560,22 @@ async function init() {
   }
   state.events = await db.getAll('events');
   state.academic = await db.getAll('academic');
+  state.tasks = await db.getAll('tasks');
+  state.suggestions = await db.getAll('suggestions');
 
   fillTimeSelects();
   bindUI();
   initSettings();
   initImports({ state, render, openSettings });
+  await initPlan({
+    state,
+    render,
+    eventsOn,
+    academicOn,
+    openSettings,
+    categoryName: (id) => categoryOf(id).name,
+    showWeek: (date) => { state.view = 'week'; state.date = date; render(); },
+  });
   render();
   scrollToMorning();
   setInterval(render, 60 * 1000); // обновлять красную линию «сейчас» раз в минуту

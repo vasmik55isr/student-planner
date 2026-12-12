@@ -2,7 +2,7 @@
 // Данные никуда не отправляются — они остаются в браузере.
 
 const DB_NAME = 'student-planner';
-const DB_VERSION = 2; // v2: академический календарь и настройки
+const DB_VERSION = 3; // v2: академический календарь и настройки; v3: задания и предложения AI
 
 let dbPromise = null;
 
@@ -16,8 +16,21 @@ function openDB() {
         if (!db.objectStoreNames.contains('categories')) db.createObjectStore('categories', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('academic')) db.createObjectStore('academic', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('settings')) db.createObjectStore('settings', { keyPath: 'key' });
+        if (!db.objectStoreNames.contains('tasks')) db.createObjectStore('tasks', { keyPath: 'id' });
+        if (!db.objectStoreNames.contains('suggestions')) db.createObjectStore('suggestions', { keyPath: 'id' });
       };
-      req.onsuccess = () => resolve(req.result);
+      // Другая вкладка со старой версией приложения не даёт обновить хранилище
+      req.onblocked = () => {
+        document.body.insertAdjacentHTML('afterbegin',
+          '<p style="padding:12px;background:#fff6e0;margin:0">Приложение обновилось. '
+          + 'Закройте другие вкладки или окна с планировщиком — тогда эта страница продолжит работу.</p>');
+      };
+      req.onsuccess = () => {
+        const db = req.result;
+        // Если новая версия приложения в другой вкладке хочет обновить хранилище — уступаем ей
+        db.onversionchange = () => { db.close(); location.reload(); };
+        resolve(db);
+      };
       req.onerror = () => reject(req.error);
     });
   }

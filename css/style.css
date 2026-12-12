@@ -275,6 +275,41 @@ input[type="date"] { width: 100%; }
 .cat-row > input:not([type="color"]) { flex: 1; }
 .cat-fixed { width: 0; }
 
+/* ---------- Задания и AI-план ---------- */
+
+.plan-banner {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 12px;
+  background: #fff6e0; border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+.plan-banner[hidden] { display: none; }
+.plan-banner span { flex: 1; }
+
+/* Предложение AI в календаре — пунктиром */
+.ev.ev-suggest { border: 2px dashed; }
+.cal-week .ev.ev-suggest { border-width: 1.5px; }
+
+.task-card {
+  display: flex; flex-direction: column; gap: 3px;
+  text-align: start;
+  border: 1px solid var(--line); border-radius: 12px;
+  background: #fafbfd; padding: 12px;
+}
+.task-subject { font-weight: 600; font-size: 15px; }
+.task-desc { font-size: 14px; }
+.task-meta { font-size: 12px; color: var(--muted); }
+.task-card.overdue .task-meta { color: var(--danger); }
+
+.plan-box {
+  display: flex; flex-direction: column; gap: 10px;
+  border-top: 1px solid var(--line); padding-top: 12px;
+}
+#plan-list-text { white-space: pre-line; font-size: 14px; }
+.sugg-card { border-style: dashed; }
+.sugg-title { font-weight: 600; font-size: 16px; }
+.sugg-when { margin: 0; font-size: 14px; }
+
 /* ---------- Широкий экран (Mac) ---------- */
 
 @media (min-width: 768px) {

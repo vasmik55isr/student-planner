@@ -27,6 +27,12 @@
     <button id="menu-btn" class="btn">Меню</button>
   </div>
 
+  <!-- Полоса «есть предложения AI» -->
+  <div id="plan-banner" class="plan-banner" hidden>
+    <span id="plan-banner-text"></span>
+    <button id="plan-banner-open" class="btn btn-primary">Посмотреть</button>
+  </div>
+
   <main id="calendar"></main>
 
   <button id="add-btn" class="fab" aria-label="Добавить событие">+</button>
@@ -104,6 +110,7 @@
     <div class="sheet">
       <h2>Меню</h2>
       <div class="menu-list">
+        <button class="menu-item" data-action="tasks">📝 Задания и AI-план</button>
         <button class="menu-item" data-action="schedule">📷 Загрузить расписание</button>
         <button class="menu-item" data-action="academic">🎓 Академический календарь</button>
         <button class="menu-item" data-action="categories">🎨 Категории</button>
@@ -216,6 +223,83 @@
     </div>
   </dialog>
 
+  <!-- Список заданий и запуск AI-плана -->
+  <dialog id="tasks-dialog">
+    <div class="sheet">
+      <h2>Задания</h2>
+      <div class="actions start">
+        <button id="task-add" class="btn">+ Добавить задание</button>
+      </div>
+      <div id="tasks-list" class="review-list"></div>
+      <section class="plan-box">
+        <h3>✨ AI-план</h3>
+        <p class="hint">AI посмотрит на пары, зал, другие дела, свободное время и академический календарь
+          и предложит, когда делать задания. В календарь попадут только те предложения, которые вы примете.</p>
+        <label class="field">На какую неделю?
+          <select id="plan-week"></select>
+        </label>
+        <div id="plan-nokey" class="notice" hidden>
+          <p>Для AI-плана нужен ключ Gemini.</p>
+          <button id="plan-open-settings" class="btn">Открыть настройки</button>
+        </div>
+        <p id="plan-error" class="error" hidden></p>
+      </section>
+      <div class="actions sticky-actions">
+        <button id="tasks-close" class="btn">Закрыть</button>
+        <button id="plan-run" class="btn btn-primary">Предложить план</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Добавление / редактирование задания -->
+  <dialog id="task-dialog">
+    <form id="task-form" class="sheet" novalidate>
+      <h2 id="task-dialog-title">Новое задание</h2>
+      <label class="field">Предмет
+        <input id="t-subject" dir="auto" autocomplete="off" maxlength="200" list="t-subjects">
+        <datalist id="t-subjects"></datalist>
+      </label>
+      <label class="field">Что нужно сделать
+        <textarea id="t-desc" dir="auto" rows="2" maxlength="500"></textarea>
+      </label>
+      <label class="field">Дедлайн
+        <input type="date" id="t-deadline">
+        <span id="t-deadline-hint" class="hint"></span>
+      </label>
+      <div class="field"><span>Сколько примерно времени нужно</span>
+        <div class="time-pick">
+          <select id="t-dur-h" aria-label="Часы"></select> ч
+          <select id="t-dur-m" aria-label="Минуты"></select> мин
+        </div>
+      </div>
+      <p id="t-error" class="error" hidden></p>
+      <div class="actions">
+        <button type="button" id="t-cancel" class="btn">Отмена</button>
+        <button type="submit" class="btn btn-primary">Сохранить</button>
+      </div>
+      <div class="actions">
+        <button type="button" id="t-delete" class="btn btn-danger">Удалить задание</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Все предложения AI списком -->
+  <dialog id="plan-list-dialog">
+    <div class="sheet">
+      <h2>Предложения AI</h2>
+      <p id="plan-list-text" class="hint"></p>
+      <div id="plan-list" class="review-list"></div>
+      <div class="actions sticky-actions">
+        <button id="plan-list-close" class="btn btn-primary">Готово</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Одно предложение AI -->
+  <dialog id="sugg-dialog">
+    <div id="sugg-sheet" class="sheet"></div>
+  </dialog>
+
   <!-- Настройки -->
   <dialog id="settings-dialog">
     <div class="sheet">
@@ -236,6 +320,15 @@
           <button id="key-delete" class="btn btn-danger">Удалить ключ</button>
           <button id="key-save" class="btn btn-primary">Сохранить и проверить</button>
         </div>
+      </section>
+      <section class="step">
+        <h3>Мой день</h3>
+        <p class="hint">AI-план не будет ставить занятия раньше начала и позже конца дня.</p>
+        <div class="row">
+          <div class="field" id="day-start-box"><span>Начало дня</span></div>
+          <div class="field" id="day-end-box"><span>Конец дня</span></div>
+        </div>
+        <p id="day-status" class="hint" hidden></p>
       </section>
       <div class="actions">
         <button id="settings-close" class="btn">Готово</button>
