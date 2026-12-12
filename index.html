@@ -121,6 +121,7 @@
         <button class="menu-item" data-action="tasks">✨ AI-план и задания</button>
         <button class="menu-item" data-action="schedule">📷 Загрузить расписание</button>
         <button class="menu-item" data-action="academic">🎓 Академический календарь</button>
+        <button class="menu-item" data-action="reminders">🔔 Напоминания в Календаре</button>
         <button class="menu-item" data-action="categories">🎨 Категории</button>
         <button class="menu-item" data-action="settings">⚙️ Настройки</button>
       </div>
@@ -382,6 +383,70 @@
       </section>
       <div class="actions">
         <button id="settings-close" class="btn">Готово</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Напоминания: выгрузка недели в Календарь Apple -->
+  <dialog id="rem-dialog">
+    <div class="sheet">
+      <h2>🔔 Напоминания</h2>
+      <p class="hint">Приложение не может само присылать уведомления на iPhone, поэтому напоминания делает
+        стандартный Календарь Apple. Главным остаётся «Планировщик»: после изменений здесь снова
+        добавьте неделю в Календарь — уже добавленные события повторно не попадут.</p>
+
+      <label class="field">Какая неделя
+        <select id="rem-week"></select>
+      </label>
+      <label class="field">Напоминание
+        <select id="rem-alarm"></select>
+      </label>
+      <div class="field"><span>Какие события</span>
+        <div id="rem-cats" class="rem-cats"></div>
+      </div>
+      <label class="check"><input type="checkbox" id="rem-all"> Добавить всю неделю заново</label>
+
+      <div id="rem-summary" class="notice rem-summary"></div>
+      <p id="rem-status" class="hint" hidden></p>
+      <div class="actions start">
+        <button id="rem-share" class="btn" hidden>Не открылось? Сохранить файл…</button>
+      </div>
+
+      <details id="rem-howto-iphone" class="howto">
+        <summary>Как это сделать на iPhone</summary>
+        <p><b>Один раз — отдельный календарь,</b> чтобы события не смешивались с остальными:</p>
+        <ol>
+          <li>Откройте приложение <b>Календарь</b> → внизу <b>«Календари»</b>.</li>
+          <li><b>«Добавить календарь»</b> → <b>«Добавить календарь»</b>, название <b>Планировщик</b>,
+            выберите цвет и место <b>iCloud</b> → <b>«Готово»</b>.</li>
+        </ol>
+        <p><b>Каждую неделю:</b></p>
+        <ol>
+          <li>Нажмите <b>«Добавить в Календарь»</b> ниже — откроется список событий.</li>
+          <li>Нажмите <b>«Добавить все»</b>. Если iPhone спросит, в какой календарь, — выберите
+            <b>Планировщик</b>.</li>
+          <li>Если iPhone не спросил, события попадут в календарь по умолчанию. Чтобы этого не было:
+            <b>Настройки</b> → <b>Приложения</b> → <b>Календарь</b> → <b>«Календарь по умолчанию»</b> →
+            <b>Планировщик</b> (на старых iOS: Настройки → Календарь). Новые события, которые вы создаёте
+            прямо в Календаре Apple, тогда тоже будут попадать туда — при желании переключайте обратно.</li>
+        </ol>
+      </details>
+
+      <details id="rem-howto-mac" class="howto">
+        <summary>Как это сделать на Mac (самый надёжный способ)</summary>
+        <p><b>Один раз:</b> в приложении <b>Календарь</b> на Mac → меню <b>Файл → Новый календарь → iCloud</b>,
+          назовите его <b>Планировщик</b>.</p>
+        <ol>
+          <li>Нажмите <b>«Добавить в Календарь»</b> — файл сохранится в «Загрузки».</li>
+          <li>Откройте его двойным щелчком. Календарь спросит, куда добавить события, — выберите
+            <b>Планировщик</b> и нажмите <b>OK</b>.</li>
+          <li>Через iCloud события с напоминаниями сами появятся на iPhone.</li>
+        </ol>
+      </details>
+
+      <div class="actions sticky-actions">
+        <button id="rem-close" class="btn">Закрыть</button>
+        <button id="rem-export" class="btn btn-primary">Добавить в Календарь</button>
       </div>
     </div>
   </dialog>

@@ -6,6 +6,7 @@ import { initSettings, openSettings } from './settings.js';
 import { ACADEMIC_TYPES, initImports, openSchedule, openAcademic, openAcademicItem } from './imports.js';
 import { initPlan, openTasks, openSuggestion } from './plan.js';
 import { confirmDanger } from './dialogs.js';
+import { initReminders, openReminders } from './reminders.js';
 
 // ---------- Настройки по умолчанию ----------
 
@@ -551,6 +552,7 @@ function bindUI() {
     tasks: openTasks,
     schedule: openSchedule,
     academic: openAcademic,
+    reminders: openReminders,
     categories: () => { catError(''); renderCats(); $('#cats-dialog').showModal(); },
     settings: openSettings,
   };
@@ -579,6 +581,7 @@ async function init() {
   bindUI();
   initSettings(state);
   initImports({ state, render, openSettings });
+  initReminders({ state, eventsOn, categoryName: (id) => categoryOf(id).name });
   await initPlan({
     state,
     render,

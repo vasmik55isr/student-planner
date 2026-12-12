@@ -334,6 +334,20 @@ input[type="date"] { width: 100%; }
 .pp-auto { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 1px 5px; }
 .pp-auto[hidden] { display: none; }
 
+/* Напоминания */
+.howto { background: var(--bg); border-radius: 10px; padding: 10px 12px; font-size: 14px; line-height: 1.4; }
+.howto summary { font-weight: 600; cursor: pointer; }
+.howto p { margin: 8px 0 4px; }
+.howto ol { margin: 4px 0; padding-left: 20px; }
+.howto li { margin-bottom: 4px; }
+.rem-cats { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--text); }
+.rem-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.rem-summary { align-items: stretch; }
+#rem-status { white-space: pre-line; }
+.rem-summary:empty { display: none; }
+.rem-list { margin: 0; padding-left: 18px; font-size: 13px; }
+.rem-list li { margin-bottom: 3px; }
+
 /* ---------- Широкий экран (Mac) ---------- */
 
 @media (min-width: 768px) {
