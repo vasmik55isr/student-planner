@@ -24,7 +24,7 @@
     </div>
     <button id="today-btn" class="btn">Сегодня</button>
     <span class="spacer"></span>
-    <button id="cats-btn" class="btn">Категории</button>
+    <button id="menu-btn" class="btn">Меню</button>
   </div>
 
   <main id="calendar"></main>
@@ -95,6 +95,152 @@
       <p id="cat-error" class="error" hidden></p>
       <div class="actions">
         <button id="cats-close" class="btn">Готово</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Меню -->
+  <dialog id="menu-dialog">
+    <div class="sheet">
+      <h2>Меню</h2>
+      <div class="menu-list">
+        <button class="menu-item" data-action="schedule">📷 Загрузить расписание</button>
+        <button class="menu-item" data-action="academic">🎓 Академический календарь</button>
+        <button class="menu-item" data-action="categories">🎨 Категории</button>
+        <button class="menu-item" data-action="settings">⚙️ Настройки</button>
+      </div>
+      <div class="actions">
+        <button id="menu-close" class="btn">Закрыть</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Импорт расписания пар на неделю -->
+  <dialog id="sched-dialog">
+    <div class="sheet">
+      <h2>Загрузить расписание</h2>
+
+      <div id="sched-step1" class="step">
+        <label class="field">На какую неделю это расписание?
+          <select id="sched-week"></select>
+        </label>
+        <div id="sched-existing" class="notice" hidden>
+          <p id="sched-existing-text"></p>
+          <label class="check"><input type="checkbox" id="sched-replace" checked> Заменить их новыми</label>
+        </div>
+        <label class="field">Скриншот расписания
+          <input type="file" id="sched-file" accept="image/*">
+        </label>
+        <img id="sched-preview" class="preview" alt="Выбранный скриншот" hidden>
+        <div id="sched-nokey" class="notice" hidden>
+          <p>Для распознавания нужен ключ Gemini.</p>
+          <button id="sched-open-settings" class="btn">Открыть настройки</button>
+        </div>
+        <p id="sched-error" class="error" hidden></p>
+        <div class="actions">
+          <button id="sched-cancel" class="btn">Отмена</button>
+          <button id="sched-recognize" class="btn btn-primary">Распознать</button>
+        </div>
+      </div>
+
+      <div id="sched-step2" class="step" hidden>
+        <p id="sched-found" class="hint"></p>
+        <div class="actions start">
+          <button id="sched-confirm-all" class="btn">Подтвердить все</button>
+          <button id="sched-add-row" class="btn">+ Добавить пару</button>
+        </div>
+        <div id="sched-rows" class="review-list"></div>
+        <p id="sched-error2" class="error" hidden></p>
+        <div class="actions">
+          <button id="sched-back" class="btn">Назад</button>
+          <button id="sched-save" class="btn btn-primary">Сохранить</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Импорт годового академического календаря -->
+  <dialog id="acad-dialog">
+    <div class="sheet">
+      <h2>Академический календарь</h2>
+
+      <div id="acad-step1" class="step">
+        <p class="hint">Загрузите скриншот или PDF с календарём учебного года: семестры, экзамены, каникулы, праздники.</p>
+        <div id="acad-existing" class="notice" hidden>
+          <p id="acad-existing-text"></p>
+          <label class="check"><input type="checkbox" id="acad-replace" checked> Заменить их новыми</label>
+          <button id="acad-delete-all" class="btn btn-danger">Удалить весь календарь</button>
+        </div>
+        <label class="field">Скриншот или PDF
+          <input type="file" id="acad-file" accept="image/*,application/pdf">
+        </label>
+        <img id="acad-preview" class="preview" alt="Выбранный файл" hidden>
+        <div id="acad-nokey" class="notice" hidden>
+          <p>Для распознавания нужен ключ Gemini.</p>
+          <button id="acad-open-settings" class="btn">Открыть настройки</button>
+        </div>
+        <p id="acad-error" class="error" hidden></p>
+        <div class="actions">
+          <button id="acad-cancel" class="btn">Отмена</button>
+          <button id="acad-recognize" class="btn btn-primary">Распознать</button>
+        </div>
+      </div>
+
+      <div id="acad-step2" class="step" hidden>
+        <p id="acad-found" class="hint"></p>
+        <div class="actions start">
+          <button id="acad-confirm-all" class="btn">Подтвердить все</button>
+          <button id="acad-add-row" class="btn">+ Добавить</button>
+        </div>
+        <div id="acad-rows" class="review-list"></div>
+        <p id="acad-error2" class="error" hidden></p>
+        <div class="actions">
+          <button id="acad-back" class="btn">Назад</button>
+          <button id="acad-save" class="btn btn-primary">Сохранить</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Редактирование одного события академического календаря -->
+  <dialog id="acad-item-dialog">
+    <div class="sheet">
+      <h2>Академический календарь</h2>
+      <div id="acad-item-fields" class="step"></div>
+      <p id="acad-item-error" class="error" hidden></p>
+      <div class="actions">
+        <button id="acad-item-cancel" class="btn">Отмена</button>
+        <button id="acad-item-save" class="btn btn-primary">Сохранить</button>
+      </div>
+      <div class="actions">
+        <button id="acad-item-delete" class="btn btn-danger">Удалить</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Настройки -->
+  <dialog id="settings-dialog">
+    <div class="sheet">
+      <h2>Настройки</h2>
+      <section class="step">
+        <h3>Ключ Gemini API</h3>
+        <p class="hint">
+          Нужен для распознавания скриншотов. Ключ хранится только на этом устройстве
+          и отправляется только в Google Gemini. Получить бесплатный ключ:
+          <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>
+        </p>
+        <div class="cat-row">
+          <input id="key-input" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Вставьте ключ">
+          <button id="key-toggle" class="btn">Показать</button>
+        </div>
+        <p id="key-status" class="hint"></p>
+        <div class="actions">
+          <button id="key-delete" class="btn btn-danger">Удалить ключ</button>
+          <button id="key-save" class="btn btn-primary">Сохранить и проверить</button>
+        </div>
+      </section>
+      <div class="actions">
+        <button id="settings-close" class="btn">Готово</button>
       </div>
     </div>
   </dialog>

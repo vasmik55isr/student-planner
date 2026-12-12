@@ -1,6 +1,9 @@
 // Главный файл приложения: календарь, события, категории.
 import * as db from './db.js';
 import * as D from './dates.js';
+import { $, newId, makeBtn, tint } from './ui.js';
+import { initSettings, openSettings } from './settings.js';
+import { ACADEMIC_TYPES, initImports, openSchedule, openAcademic, openAcademicItem } from './imports.js';
 
 // ---------- Настройки по умолчанию ----------
 
@@ -21,16 +24,10 @@ const state = {
   date: D.today(),          // выбранный день
   events: [],
   categories: [],
+  academic: [],             // академический календарь: семестры, экзамены, каникулы, праздники
 };
 
 let editing = null;         // { ev, occDate } — какое событие сейчас открыто в окне
-
-const $ = (sel) => document.querySelector(sel);
-
-function newId() {
-  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
-  return Date.now().toString(36) + Math.random().toString(36).slice(2);
-}
 
 function sortedCategories() {
   return [...state.categories].sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
@@ -40,13 +37,6 @@ function categoryOf(id) {
   return state.categories.find((c) => c.id === id)
     || state.categories.find((c) => c.id === FALLBACK_CATEGORY)
     || DEFAULT_CATEGORIES[3];
-}
-
-// "#4f7cff" → "rgba(79,124,255,0.18)"
-function tint(hex, alpha) {
-  const h = hex.replace('#', '');
-  const n = parseInt(h.length === 3 ? h.split('').map((x) => x + x).join('') : h, 16);
-  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
 }
 
 // ---------- Какие события попадают на конкретный день ----------
@@ -61,6 +51,12 @@ function occursOn(ev, iso) {
 
 function eventsOn(iso) {
   return state.events.filter((ev) => occursOn(ev, iso));
+}
+
+function academicOn(iso) {
+  return state.academic
+    .filter((a) => a.startDate <= iso && iso <= a.endDate)
+    .sort((a, b) => a.startDate.localeCompare(b.startDate));
 }
 
 // Раскладка пересекающихся событий в колонки, чтобы они не накладывались
@@ -124,19 +120,50 @@ function render() {
   wrap.style.setProperty('--days', days.length);
   wrap.style.setProperty('--hour-h', HOUR_H + 'px');
 
-  // Заголовки дней (только в виде недели)
-  if (state.view === 'week') {
+  // Шапка: дни недели (в виде недели) и полоса академического календаря
+  const academicByDay = days.map((d) => academicOn(D.toISO(d)));
+  const hasAcademic = academicByDay.some((list) => list.length);
+  if (state.view === 'week' || hasAcademic) {
     const head = document.createElement('div');
     head.className = 'cal-head';
-    head.appendChild(Object.assign(document.createElement('div'), { className: 'gutter' }));
-    for (const d of days) {
-      const iso = D.toISO(d);
-      const btn = document.createElement('button');
-      btn.className = 'col-head' + (iso === todayISO ? ' is-today' : '');
-      btn.innerHTML = `<span>${D.DAY_SHORT[d.getDay()]}</span><b>${d.getDate()}</b>`;
-      btn.title = D.formatDate(d);
-      btn.addEventListener('click', () => { state.date = d; state.view = 'day'; render(); });
-      head.appendChild(btn);
+
+    if (state.view === 'week') {
+      const row = document.createElement('div');
+      row.className = 'head-row';
+      row.appendChild(Object.assign(document.createElement('div'), { className: 'gutter' }));
+      for (const d of days) {
+        const iso = D.toISO(d);
+        const btn = document.createElement('button');
+        btn.className = 'col-head' + (iso === todayISO ? ' is-today' : '');
+        btn.innerHTML = `<span>${D.DAY_SHORT[d.getDay()]}</span><b>${d.getDate()}</b>`;
+        btn.title = D.formatDate(d);
+        btn.addEventListener('click', () => { state.date = d; state.view = 'day'; render(); });
+        row.appendChild(btn);
+      }
+      head.appendChild(row);
+    }
+
+    if (hasAcademic) {
+      const row = document.createElement('div');
+      row.className = 'head-row allday';
+      row.appendChild(Object.assign(document.createElement('div'), { className: 'gutter allday-label', textContent: '🎓' }));
+      academicByDay.forEach((list) => {
+        const cell = document.createElement('div');
+        cell.className = 'allday-cell';
+        for (const a of list) {
+          const t = ACADEMIC_TYPES[a.type] || ACADEMIC_TYPES.other;
+          const chip = document.createElement('button');
+          chip.className = 'ad-chip';
+          chip.dir = 'auto';
+          chip.style.background = t.color;
+          chip.textContent = a.title;
+          chip.title = `${t.label}: ${a.title}`;
+          chip.addEventListener('click', () => openAcademicItem(a));
+          cell.appendChild(chip);
+        }
+        row.appendChild(cell);
+      });
+      head.appendChild(row);
     }
     wrap.appendChild(head);
   }
@@ -319,15 +346,6 @@ function openEventDialog(ev, occDate, startMin) {
   if (!ev) $('#f-title').focus();
 }
 
-function makeBtn(text, cls, onClick) {
-  const b = document.createElement('button');
-  b.type = 'button';
-  b.className = cls;
-  b.textContent = text;
-  b.addEventListener('click', onClick);
-  return b;
-}
-
 async function saveEvent(e) {
   e.preventDefault();
   const title = $('#f-title').value.trim();
@@ -346,6 +364,7 @@ async function saveEvent(e) {
 
   const old = editing.ev;
   const ev = {
+    ...(old || {}),           // сохраняем служебные поля (например, «загружено из расписания»)
     id: old ? old.id : newId(),
     title,
     date,
@@ -493,7 +512,20 @@ function bindUI() {
     });
   }
 
-  $('#cats-btn').addEventListener('click', () => { catError(''); renderCats(); $('#cats-dialog').showModal(); });
+  // Меню
+  $('#menu-btn').addEventListener('click', () => $('#menu-dialog').showModal());
+  $('#menu-close').addEventListener('click', () => $('#menu-dialog').close());
+  const menuActions = {
+    schedule: openSchedule,
+    academic: openAcademic,
+    categories: () => { catError(''); renderCats(); $('#cats-dialog').showModal(); },
+    settings: openSettings,
+  };
+  document.querySelectorAll('.menu-item').forEach((b) => b.addEventListener('click', () => {
+    $('#menu-dialog').close();
+    menuActions[b.dataset.action]();
+  }));
+
   $('#cats-close').addEventListener('click', () => $('#cats-dialog').close());
   $('#new-cat-add').addEventListener('click', addCategory);
   $('#new-cat-name').addEventListener('keydown', (e) => { if (e.key === 'Enter') addCategory(); });
@@ -506,9 +538,12 @@ async function init() {
     state.categories = DEFAULT_CATEGORIES.map((c) => ({ ...c }));
   }
   state.events = await db.getAll('events');
+  state.academic = await db.getAll('academic');
 
   fillTimeSelects();
   bindUI();
+  initSettings();
+  initImports({ state, render, openSettings });
   render();
   scrollToMorning();
   setInterval(render, 60 * 1000); // обновлять красную линию «сейчас» раз в минуту
