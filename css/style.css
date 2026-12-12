@@ -237,9 +237,14 @@ input[type="date"] { width: 100%; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 .actions:empty { display: none; }
 
-.btn-ok { background: #e3f6ea; color: #1e7b3c; font-weight: 600; }
 .btn:disabled { opacity: .5; cursor: default; }
 .actions.start { justify-content: flex-start; }
+/* Кнопка «Сохранить все» всегда видна внизу окна */
+.sticky-actions {
+  position: sticky; bottom: -18px;
+  margin: 0 -18px -18px; padding: 12px 18px calc(12px + env(safe-area-inset-bottom));
+  background: var(--card); border-top: 1px solid var(--line);
+}
 .sheet h3 { margin: 0; font-size: 16px; }
 .step { display: flex; flex-direction: column; gap: 12px; }
 .step[hidden] { display: none; }
@@ -256,7 +261,6 @@ input[type="date"] { width: 100%; }
   padding: 12px; border-radius: 12px;
   border: 1px solid var(--line); background: #fafbfd;
 }
-.review-card.confirmed { border-color: #7fd19b; background: #f2fbf5; }
 .review-card.invalid { border-color: var(--danger); }
 
 /* Меню */

@@ -17,25 +17,18 @@ let ctx; // { state, render, openSettings }
 
 // ---------- Общее: карточки проверки ----------
 
-// Карточка одного распознанного элемента с кнопками «Удалить» и «Подтвердить».
+// Карточка одного распознанного элемента: поля можно менять, кнопка «Удалить» убирает карточку.
+// Всё, что осталось в списке, сохраняется одной кнопкой внизу.
 function makeReviewCard(fields, rows, onChange) {
-  const row = { confirmed: false };
+  const row = {};
   const err = el('p', { class: 'error', hidden: true });
-  const okBtn = makeBtn('Подтвердить', 'btn', () => row.setConfirmed(!row.confirmed));
   const delBtn = makeBtn('Удалить', 'btn btn-danger', () => {
     rows.splice(rows.indexOf(row), 1);
     card.remove();
     onChange();
   });
-  const card = el('div', { class: 'review-card' }, ...fields, err, el('div', { class: 'actions' }, delBtn, okBtn));
+  const card = el('div', { class: 'review-card' }, ...fields, err, el('div', { class: 'actions' }, delBtn));
   row.el = card;
-  row.setConfirmed = (v) => {
-    row.confirmed = v;
-    card.classList.toggle('confirmed', v);
-    okBtn.textContent = v ? '✓ Подтверждено' : 'Подтвердить';
-    okBtn.className = v ? 'btn btn-ok' : 'btn';
-    onChange();
-  };
   row.setError = (msg) => { showMsg(err, msg); card.classList.toggle('invalid', !!msg); };
   rows.push(row);
   return row;
@@ -165,8 +158,8 @@ function addScheduleRow(item) {
 }
 
 function updateScheduleSave() {
-  const n = schedRows.filter((r) => r.confirmed).length;
-  $('#sched-save').textContent = `Сохранить подтверждённые (${n})`;
+  const n = schedRows.length;
+  $('#sched-save').textContent = `Сохранить все (${n})`;
   $('#sched-save').disabled = !n;
 }
 
@@ -194,7 +187,7 @@ async function recognizeSchedule() {
     lessons.forEach(addScheduleRow);
     showMsg($('#sched-error2'), '');
     $('#sched-found').textContent = lessons.length
-      ? `Найдено пар: ${lessons.length}. Проверьте каждую: исправьте ошибки, лишние удалите, верные подтвердите. Сохранятся только подтверждённые.`
+      ? `Найдено пар: ${lessons.length}. Проверьте их: исправьте ошибки, лишние удалите. Потом нажмите «Сохранить все» внизу.`
       : 'Gemini не нашёл пар на картинке. Можно добавить их вручную или выбрать другую картинку.';
     updateScheduleSave();
     $('#sched-step1').hidden = true;
@@ -208,7 +201,7 @@ async function recognizeSchedule() {
 }
 
 async function saveSchedule() {
-  const confirmed = schedRows.filter((r) => r.confirmed);
+  const confirmed = schedRows; // сохраняем все оставшиеся в списке
   let ok = true;
   for (const r of schedRows) r.setError('');
   for (const r of confirmed) {
@@ -270,7 +263,6 @@ function bindSchedule() {
     updateScheduleSave();
     row.el.scrollIntoView({ behavior: 'smooth', block: 'center' });
   });
-  $('#sched-confirm-all').addEventListener('click', () => schedRows.forEach((r) => r.setConfirmed(true)));
   $('#sched-save').addEventListener('click', saveSchedule);
 }
 
@@ -386,8 +378,8 @@ function addAcademicRow(item) {
 }
 
 function updateAcademicSave() {
-  const n = acadRows.filter((r) => r.confirmed).length;
-  $('#acad-save').textContent = `Сохранить подтверждённые (${n})`;
+  const n = acadRows.length;
+  $('#acad-save').textContent = `Сохранить все (${n})`;
   $('#acad-save').disabled = !n;
 }
 
@@ -417,7 +409,7 @@ async function recognizeAcademic() {
     items.forEach(addAcademicRow);
     showMsg($('#acad-error2'), '');
     $('#acad-found').textContent = items.length
-      ? `Найдено: ${items.length}. Проверьте каждое событие: исправьте ошибки, лишние удалите, верные подтвердите. Сохранятся только подтверждённые.`
+      ? `Найдено: ${items.length}. Проверьте события: исправьте ошибки, лишние удалите. Потом нажмите «Сохранить все» внизу.`
       : 'Gemini ничего не нашёл. Попробуйте другой файл или добавьте события вручную.';
     updateAcademicSave();
     $('#acad-step1').hidden = true;
@@ -431,7 +423,7 @@ async function recognizeAcademic() {
 }
 
 async function saveAcademic() {
-  const confirmed = acadRows.filter((r) => r.confirmed);
+  const confirmed = acadRows; // сохраняем все оставшиеся в списке
   let ok = true;
   for (const r of acadRows) r.setError('');
   for (const r of confirmed) {
@@ -508,7 +500,6 @@ function bindAcademic() {
     updateAcademicSave();
     row.el.scrollIntoView({ behavior: 'smooth', block: 'center' });
   });
-  $('#acad-confirm-all').addEventListener('click', () => acadRows.forEach((r) => r.setConfirmed(true)));
   $('#acad-save').addEventListener('click', saveAcademic);
 
   $('#acad-item-save').addEventListener('click', saveAcademicItem);
