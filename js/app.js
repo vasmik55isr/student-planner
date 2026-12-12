@@ -5,6 +5,7 @@ import { $, newId, makeBtn, tint } from './ui.js';
 import { initSettings, openSettings } from './settings.js';
 import { ACADEMIC_TYPES, initImports, openSchedule, openAcademic, openAcademicItem } from './imports.js';
 import { initPlan, openTasks, openSuggestion } from './plan.js';
+import { confirmDanger } from './dialogs.js';
 
 // ---------- Настройки по умолчанию ----------
 
@@ -407,7 +408,7 @@ async function deleteEvent(ev, isSeries) {
   const msg = isSeries
     ? `Удалить «${ev.title}» во все дни? Это нельзя отменить.`
     : `Удалить «${ev.title}»? Это нельзя отменить.`;
-  if (!confirm(msg)) return;
+  if (!(await confirmDanger(msg))) return;
   await db.remove('events', ev.id);
   state.events = state.events.filter((x) => x.id !== ev.id);
   $('#event-dialog').close();
@@ -415,6 +416,8 @@ async function deleteEvent(ev, isSeries) {
 }
 
 async function deleteOccurrence(ev, iso) {
+  const day = D.formatDate(D.fromISO(iso));
+  if (!(await confirmDanger(`Удалить «${ev.title}» только ${day}? Остальные повторы останутся.`))) return;
   const updated = { ...ev, skip: [...(ev.skip || []), iso] };
   await db.put('events', updated);
   state.events = state.events.map((x) => (x.id === ev.id ? updated : x));
@@ -484,7 +487,7 @@ async function addCategory() {
 
 async function deleteCategory(c) {
   const other = categoryOf(FALLBACK_CATEGORY).name;
-  if (!confirm(`Удалить категорию «${c.name}»? Её события перейдут в «${other}».`)) return;
+  if (!(await confirmDanger(`Удалить категорию «${c.name}»? Её события перейдут в «${other}».`))) return;
   for (const ev of state.events.filter((x) => x.categoryId === c.id)) {
     ev.categoryId = FALLBACK_CATEGORY;
     await db.put('events', ev);

@@ -6,6 +6,7 @@ import * as D from './dates.js';
 import { $, el, makeBtn, labeled, newId, makeTimePicker, normalizeTime, normalizeDate, showMsg } from './ui.js';
 import { generateJSON, getApiKey } from './gemini.js';
 import { getDayBounds } from './settings.js';
+import { ask, confirmDanger } from './dialogs.js';
 
 let ctx; // { state, render, eventsOn, academicOn, categoryName, showWeek, openSettings }
 
@@ -54,22 +55,45 @@ function overlaps(a, b) {
 function renderTasks() {
   const list = $('#tasks-list');
   const todayISO = D.toISO(D.today());
-  const tasks = [...ctx.state.tasks].sort((a, b) => a.deadline.localeCompare(b.deadline));
+  // Сначала невыполненные (по дедлайну), выполненные — внизу
+  const tasks = [...ctx.state.tasks].sort((a, b) => !!a.done - !!b.done || a.deadline.localeCompare(b.deadline));
   if (!tasks.length) {
     list.replaceChildren(el('p', { class: 'hint', textContent: 'Заданий пока нет. Нажмите «+ Добавить задание».' }));
     return;
   }
   list.replaceChildren(...tasks.map((t) => {
     const planned = plannedMinutes(t.id);
-    const overdue = t.deadline < todayISO;
+    const overdue = !t.done && t.deadline < todayISO;
     let status = `нужно ${formatDuration(t.duration)}`;
-    if (planned >= t.duration) status = '✓ всё время запланировано';
+    if (t.done) status = '✓ выполнено';
+    else if (planned >= t.duration) status = '✓ всё время запланировано';
     else if (planned) status = `запланировано ${formatDuration(planned)} из ${formatDuration(t.duration)}`;
-    return el('button', { type: 'button', class: 'task-card' + (overdue ? ' overdue' : ''), onclick: () => openTaskDialog(t) },
-      el('span', { class: 'task-subject', dir: 'auto', textContent: t.subject }),
-      t.description ? el('span', { class: 'task-desc', dir: 'auto', textContent: t.description }) : null,
-      el('span', { class: 'task-meta', textContent: `Дедлайн: ${dayLabel(t.deadline)}${overdue ? ' (прошёл)' : ''} · ${status}` }));
+
+    const check = el('input', { type: 'checkbox', checked: !!t.done, 'aria-label': 'Задание выполнено' });
+    check.addEventListener('change', () => setTaskDone(t, check.checked));
+    return el('div', { class: 'task-card' + (overdue ? ' overdue' : '') + (t.done ? ' done' : '') },
+      el('label', { class: 'task-check', title: 'Задание выполнено' }, check),
+      el('button', { type: 'button', class: 'task-body', onclick: () => openTaskDialog(t) },
+        el('span', { class: 'task-subject', dir: 'auto', textContent: t.subject }),
+        t.description ? el('span', { class: 'task-desc', dir: 'auto', textContent: t.description }) : null,
+        el('span', { class: 'task-meta', textContent: `Дедлайн: ${dayLabel(t.deadline)}${overdue ? ' (прошёл)' : ''} · ${status}` })));
   }));
+}
+
+// Отметка «задание выполнено». Выполненные задания AI больше не планирует,
+// а их непринятые предложения убираются. Принятые занятия в календаре остаются.
+async function setTaskDone(task, done) {
+  const updated = { ...task, done, doneAt: done ? new Date().toISOString() : null };
+  await db.put('tasks', updated);
+  ctx.state.tasks = ctx.state.tasks.map((t) => (t.id === task.id ? updated : t));
+  if (done) await removeTaskSuggestions(task.id);
+  renderTasks();
+  ctx.render();
+}
+
+async function removeTaskSuggestions(taskId) {
+  for (const s of ctx.state.suggestions.filter((x) => x.taskId === taskId)) await db.remove('suggestions', s.id);
+  ctx.state.suggestions = ctx.state.suggestions.filter((x) => x.taskId !== taskId);
 }
 
 function fillPlanWeeks() {
@@ -156,12 +180,10 @@ async function saveTask(e) {
 
 async function deleteTask() {
   const t = editingTask;
-  if (!confirm(`Удалить задание «${t.subject}»? Уже принятые занятия в календаре останутся.`)) return;
+  if (!(await confirmDanger(`Удалить задание «${t.subject}»? Уже принятые занятия в календаре останутся.`))) return;
   await db.remove('tasks', t.id);
   ctx.state.tasks = ctx.state.tasks.filter((x) => x.id !== t.id);
-  // Непринятые предложения для этого задания больше не нужны
-  for (const s of ctx.state.suggestions.filter((x) => x.taskId === t.id)) await db.remove('suggestions', s.id);
-  ctx.state.suggestions = ctx.state.suggestions.filter((x) => x.taskId !== t.id);
+  await removeTaskSuggestions(t.id); // непринятые предложения для этого задания больше не нужны
   $('#task-dialog').close();
   renderTasks();
   ctx.render();
@@ -264,7 +286,7 @@ async function runPlan() {
 
   const firstISO = days[0].date;
   const lastISO = days[days.length - 1].date;
-  const tasks = ctx.state.tasks.filter((t) => t.deadline >= firstISO && remainingMinutes(t) > 0);
+  const tasks = ctx.state.tasks.filter((t) => !t.done && t.deadline >= firstISO && remainingMinutes(t) > 0);
   const examEnd = D.toISO(D.addDays(D.fromISO(lastISO), EXAM_LOOKAHEAD_DAYS));
   const exams = ctx.state.academic
     .filter((a) => a.type === 'exam' && a.endDate >= firstISO && a.startDate <= examEnd)
@@ -389,7 +411,10 @@ async function removeSuggestion(s) {
 
 async function acceptSuggestion(s, date = s.date, start = s.start, end = s.end) {
   const conflict = ctx.eventsOn(date).find((e) => overlaps(e, { start, end }));
-  if (conflict && !confirm(`Это время пересекается с «${conflict.title}» (${conflict.start}–${conflict.end}). Всё равно добавить?`)) {
+  if (conflict && !(await ask({
+    message: `Это время пересекается с «${conflict.title}» (${conflict.start}–${conflict.end}). Всё равно добавить?`,
+    ok: 'Добавить',
+  }))) {
     return false;
   }
   const task = s.taskId ? findTask(s.taskId) : null;

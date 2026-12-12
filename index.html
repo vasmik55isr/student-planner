@@ -336,6 +336,18 @@
     </div>
   </dialog>
 
+  <!-- Общее окно вопроса / подтверждения (вместо стандартных confirm и alert) -->
+  <dialog id="confirm-dialog" class="confirm-dialog">
+    <div class="sheet">
+      <h2 id="confirm-title" hidden></h2>
+      <p id="confirm-text" class="confirm-text" dir="auto"></p>
+      <div class="actions">
+        <button type="button" id="confirm-cancel" class="btn">Отмена</button>
+        <button type="button" id="confirm-ok" class="btn btn-primary">ОК</button>
+      </div>
+    </div>
+  </dialog>
+
   <script type="module" src="js/app.js"></script>
 </body>
 </html>

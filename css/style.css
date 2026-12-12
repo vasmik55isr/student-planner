@@ -275,6 +275,11 @@ input[type="date"] { width: 100%; }
 .cat-row > input:not([type="color"]) { flex: 1; }
 .cat-fixed { width: 0; }
 
+/* Общее окно подтверждения */
+.confirm-dialog { width: min(380px, calc(100vw - 48px)); }
+.confirm-text { margin: 0; font-size: 16px; line-height: 1.4; white-space: pre-line; }
+.btn-danger-solid { background: var(--danger); color: #fff; }
+
 /* ---------- Задания и AI-план ---------- */
 
 .plan-banner {
@@ -291,11 +296,19 @@ input[type="date"] { width: 100%; }
 .cal-week .ev.ev-suggest { border-width: 1.5px; }
 
 .task-card {
-  display: flex; flex-direction: column; gap: 3px;
-  text-align: start;
+  display: flex; align-items: stretch;
   border: 1px solid var(--line); border-radius: 12px;
-  background: #fafbfd; padding: 12px;
+  background: #fafbfd;
 }
+.task-check { display: flex; align-items: center; padding: 0 4px 0 12px; cursor: pointer; }
+.task-check input { width: 22px; height: 22px; margin: 0; }
+.task-body {
+  flex: 1; min-width: 0;
+  display: flex; flex-direction: column; gap: 3px;
+  text-align: start; border: 0; background: none; padding: 12px;
+}
+.task-card.done { opacity: .6; }
+.task-card.done .task-subject, .task-card.done .task-desc { text-decoration: line-through; }
 .task-subject { font-weight: 600; font-size: 15px; }
 .task-desc { font-size: 14px; }
 .task-meta { font-size: 12px; color: var(--muted); }

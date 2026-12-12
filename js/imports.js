@@ -3,6 +3,7 @@ import * as db from './db.js';
 import * as D from './dates.js';
 import { $, el, makeBtn, labeled, newId, makeTimePicker, normalizeTime, normalizeDate, showMsg } from './ui.js';
 import { generateJSON, fileToPart, getApiKey } from './gemini.js';
+import { confirmDanger } from './dialogs.js';
 
 // Типы событий академического календаря и их цвета
 export const ACADEMIC_TYPES = {
@@ -446,7 +447,7 @@ async function saveAcademic() {
 }
 
 async function deleteAllAcademic() {
-  if (!confirm('Удалить весь академический календарь? Это нельзя отменить.')) return;
+  if (!(await confirmDanger('Удалить весь академический календарь? Это нельзя отменить.', 'Удалить всё'))) return;
   await db.clear('academic');
   ctx.state.academic = [];
   $('#acad-existing').hidden = true;
@@ -477,7 +478,7 @@ async function saveAcademicItem() {
 
 async function deleteAcademicItem() {
   const { item } = editingAcademic;
-  if (!confirm(`Удалить «${item.title}»? Это нельзя отменить.`)) return;
+  if (!(await confirmDanger(`Удалить «${item.title}»? Это нельзя отменить.`))) return;
   await db.remove('academic', item.id);
   ctx.state.academic = ctx.state.academic.filter((x) => x.id !== item.id);
   $('#acad-item-dialog').close();

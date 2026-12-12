@@ -3,6 +3,7 @@ import * as db from './db.js';
 import * as D from './dates.js';
 import { $, showMsg, makeTimePicker } from './ui.js';
 import { testKey } from './gemini.js';
+import { confirmDanger } from './dialogs.js';
 
 const DEFAULT_DAY = { start: '08:00', end: '22:00' };
 let dayStart;
@@ -78,7 +79,7 @@ export function initSettings() {
   });
 
   $('#key-delete').addEventListener('click', async () => {
-    if (!confirm('Удалить ключ Gemini с этого устройства?')) return;
+    if (!(await confirmDanger('Удалить ключ Gemini с этого устройства?'))) return;
     await db.removeSetting('geminiKey');
     await db.removeSetting('geminiModel');
     $('#key-input').value = '';
