@@ -241,9 +241,14 @@ function renderEvent(it, iso) {
   el.style.height = height + 'px';
   el.style.left = `calc(${(it.col / it.cols) * 100}% + 1px)`;
   el.style.width = `calc(${100 / it.cols}% - 2px)`;
-  el.style.background = tint(cat.color, sugg ? 0.07 : 0.18);
+  // Полупрозрачный цвет категории поверх белого — чтобы линии часов не просвечивали
+  const t = tint(cat.color, sugg ? 0.07 : 0.18);
+  el.style.background = `linear-gradient(${t}, ${t}), #fff`;
   if (sugg) el.style.borderColor = cat.color;
   else el.style.borderLeftColor = cat.color;
+
+  // Название на иврите — и название, и время прижимаем вправо, чтобы блок выглядел ровно
+  if (/[\u0590-\u05FF]/.test(ev.title)) el.classList.add('ev-rtl');
 
   const title = document.createElement('span');
   title.className = 'ev-title';
@@ -254,6 +259,7 @@ function renderEvent(it, iso) {
   if (height >= 32) {
     const time = document.createElement('span');
     time.className = 'ev-time';
+    time.dir = 'ltr';
     time.textContent = `${ev.start}–${ev.end}`;
     el.appendChild(time);
   }
@@ -332,7 +338,10 @@ function openEventDialog(ev, occDate, startMin) {
     $('#f-cat').value = categoryOf(ev.categoryId).id;
     $('#f-note').value = ev.note || '';
   } else {
-    const s = startMin ?? Math.min(Math.ceil((new Date().getHours() * 60 + new Date().getMinutes()) / 30) * 30, 23 * 60);
+    // Сегодня — ближайшие полчаса от текущего времени, в другой день — 09:00
+    const now = new Date();
+    const nowStart = Math.ceil((now.getHours() * 60 + now.getMinutes()) / 30) * 30;
+    const s = startMin ?? (occDate === D.toISO(D.today()) ? Math.min(nowStart, 23 * 60) : 9 * 60);
     const e = Math.min(s + 60, 23 * 60 + 55);
     $('#f-title').value = '';
     $('#f-date').value = occDate;
@@ -582,6 +591,11 @@ async function init() {
   render();
   scrollToMorning();
   setInterval(render, 60 * 1000); // обновлять красную линию «сейчас» раз в минуту
+}
+
+// Офлайн-работа: регистрируем service worker (только на настоящем сайте, не при открытии файла)
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  navigator.serviceWorker.register('sw.js').catch((err) => console.warn('Service worker:', err));
 }
 
 init().catch((err) => {

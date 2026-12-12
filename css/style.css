@@ -152,9 +152,12 @@ button { font: inherit; color: inherit; cursor: pointer; }
   overflow: hidden;
   font-size: 12px; line-height: 1.25;
   z-index: 1;
+  /* текст — сверху блока, а не посередине */
+  display: flex; flex-direction: column; justify-content: flex-start;
 }
 .ev-title { display: block; font-weight: 600; overflow-wrap: break-word; -webkit-hyphens: auto; hyphens: auto; }
 .ev-time { display: block; color: var(--muted); font-size: 11px; }
+.ev-rtl, .ev-rtl .ev-time { text-align: right; }
 
 .cal-week .ev { padding: 2px 3px; font-size: 10.5px; border-left-width: 2px; }
 .cal-week .ev-time { font-size: 9.5px; }

@@ -4,6 +4,7 @@ import * as D from './dates.js';
 import { $, el, showMsg, makeTimePicker } from './ui.js';
 import { testKey } from './gemini.js';
 import { confirmDanger } from './dialogs.js';
+import { initBackup, resetBackupStatus } from './backup.js';
 import {
   PLAN_SUBJECTS, getPlanPrefs, savePlanPrefs, subjectForTitle, scheduleTitles,
 } from './planner.js';
@@ -111,6 +112,7 @@ export async function openSettings() {
   dayEnd.setValue(day.end);
   showMsg($('#day-status'), '');
   await renderPlanPrefs();
+  resetBackupStatus();
   $('#settings-dialog').showModal();
 }
 
@@ -161,5 +163,6 @@ export function initSettings(state) {
     showMsg($('#key-status'), 'Ключ удалён.');
   });
 
+  initBackup();
   $('#settings-close').addEventListener('click', () => $('#settings-dialog').close());
 }
