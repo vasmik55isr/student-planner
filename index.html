@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#ffffff">
+  <title>Планировщик</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <button id="prev-btn" class="icon-btn" aria-label="Назад">‹</button>
+    <div class="title">
+      <div id="title-main"></div>
+      <div id="title-sub"></div>
+    </div>
+    <button id="next-btn" class="icon-btn" aria-label="Вперёд">›</button>
+  </header>
+
+  <div class="toolbar">
+    <div class="seg">
+      <button data-view="day">День</button>
+      <button data-view="week">Неделя</button>
+    </div>
+    <button id="today-btn" class="btn">Сегодня</button>
+    <span class="spacer"></span>
+    <button id="cats-btn" class="btn">Категории</button>
+  </div>
+
+  <main id="calendar"></main>
+
+  <button id="add-btn" class="fab" aria-label="Добавить событие">+</button>
+
+  <!-- Окно добавления / редактирования события -->
+  <dialog id="event-dialog">
+    <form id="event-form" class="sheet" novalidate>
+      <h2 id="ev-dialog-title">Новое событие</h2>
+
+      <label class="field">Название
+        <input id="f-title" dir="auto" autocomplete="off" maxlength="200">
+      </label>
+
+      <label class="field"><span id="f-date-label">Дата</span>
+        <input type="date" id="f-date">
+        <span id="f-date-hint" class="hint"></span>
+      </label>
+
+      <div class="row">
+        <div class="field"><span>Начало</span>
+          <div class="time-pick"><select id="f-start-h"></select>:<select id="f-start-m"></select></div>
+        </div>
+        <div class="field"><span>Конец</span>
+          <div class="time-pick"><select id="f-end-h"></select>:<select id="f-end-m"></select></div>
+        </div>
+      </div>
+
+      <label class="field">Категория
+        <select id="f-cat"></select>
+      </label>
+
+      <label class="check"><input type="checkbox" id="f-repeat"> Повторять каждую неделю</label>
+      <div id="repeat-box" class="repeat-box" hidden>
+        <div class="days" id="f-days"></div>
+        <label class="field">Повторять до (необязательно)
+          <input type="date" id="f-until">
+          <span id="f-until-hint" class="hint"></span>
+        </label>
+      </div>
+      <p id="series-note" class="hint" hidden>Это повторяющееся событие: изменения применятся ко всем повторам.</p>
+
+      <label class="field">Заметка
+        <textarea id="f-note" dir="auto" rows="3"></textarea>
+      </label>
+
+      <p id="f-error" class="error" hidden></p>
+
+      <div class="actions">
+        <button type="button" id="f-cancel" class="btn">Отмена</button>
+        <button type="submit" class="btn btn-primary">Сохранить</button>
+      </div>
+      <div class="actions" id="delete-actions"></div>
+    </form>
+  </dialog>
+
+  <!-- Окно категорий -->
+  <dialog id="cats-dialog">
+    <div class="sheet">
+      <h2>Категории</h2>
+      <div id="cats-list" class="cats-list"></div>
+      <div class="cat-row">
+        <input type="color" id="new-cat-color" value="#e05d8a" aria-label="Цвет">
+        <input id="new-cat-name" dir="auto" placeholder="Новая категория" maxlength="40">
+        <button id="new-cat-add" class="btn btn-primary">Добавить</button>
+      </div>
+      <p id="cat-error" class="error" hidden></p>
+      <div class="actions">
+        <button id="cats-close" class="btn">Готово</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

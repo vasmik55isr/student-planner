@@ -1,0 +1,6 @@
+# Служебные файлы macOS
+.DS_Store
+
+# Локальные настройки Claude Code (зависят от этого компьютера)
+.claude/settings.local.json
+.claude/launch.json

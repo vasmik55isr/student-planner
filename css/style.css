@@ -1,0 +1,231 @@
+/* Внешний вид приложения. Сначала для iPhone, потом для широкого экрана. */
+
+:root {
+  --bg: #f4f5f9;
+  --card: #ffffff;
+  --text: #1c1d21;
+  --muted: #8a8f98;
+  --line: #e6e8ee;
+  --accent: #4f7cff;
+  --danger: #d93025;
+  --gutter: 44px;
+}
+
+* { box-sizing: border-box; }
+
+html, body { margin: 0; height: 100%; }
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Arial, sans-serif;
+  background: var(--card);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button { font: inherit; color: inherit; cursor: pointer; }
+
+/* ---------- Верхняя панель ---------- */
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: calc(env(safe-area-inset-top) + 8px) 12px 6px;
+}
+
+.icon-btn {
+  width: 40px; height: 40px;
+  border: 0; border-radius: 12px;
+  background: var(--bg);
+  font-size: 24px; line-height: 1;
+}
+
+.title { flex: 1; text-align: center; }
+#title-main { font-weight: 600; font-size: 17px; }
+#title-sub { font-size: 13px; color: var(--muted); margin-top: 2px; }
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.spacer { flex: 1; }
+
+.seg { display: flex; background: var(--bg); border-radius: 10px; padding: 2px; }
+.seg button { border: 0; background: none; padding: 6px 14px; border-radius: 8px; font-size: 14px; }
+.seg button.active { background: var(--card); box-shadow: 0 1px 3px rgba(0, 0, 0, .12); font-weight: 600; }
+
+.btn { border: 0; background: var(--bg); padding: 8px 12px; border-radius: 10px; font-size: 14px; }
+.btn-primary { background: var(--accent); color: #fff; }
+.btn-danger { background: #fdecea; color: var(--danger); }
+
+/* ---------- Календарь ---------- */
+
+#calendar {
+  flex: 1;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: calc(90px + env(safe-area-inset-bottom));
+}
+
+.cal-week { --gutter: 38px; }
+
+.cal-head {
+  position: sticky; top: 0; z-index: 3;
+  display: grid;
+  grid-template-columns: var(--gutter) repeat(var(--days), 1fr);
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
+}
+
+.col-head {
+  border: 0; background: none;
+  padding: 6px 0;
+  display: flex; flex-direction: column; align-items: center;
+  font-size: 11px; color: var(--muted);
+}
+.col-head b {
+  font-size: 15px; font-weight: 600; color: var(--text);
+  width: 28px; height: 28px; line-height: 28px;
+  border-radius: 50%; margin-top: 2px;
+}
+.col-head.is-today b { background: var(--accent); color: #fff; }
+
+.cal-body {
+  display: grid;
+  grid-template-columns: var(--gutter) repeat(var(--days), minmax(0, 1fr));
+  height: calc(var(--hour-h) * 24);
+  margin-top: 8px;
+}
+
+.gutter { position: relative; }
+
+.hour-label {
+  position: absolute; right: 6px;
+  transform: translateY(-50%);
+  font-size: 10px; color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.col {
+  position: relative;
+  border-left: 1px solid var(--line);
+  background-image: repeating-linear-gradient(to bottom, var(--line) 0 1px, transparent 1px var(--hour-h));
+}
+.col.is-today { background-color: #f6f8ff; }
+
+.ev {
+  position: absolute;
+  border: 0;
+  border-left: 3px solid var(--accent);
+  border-radius: 6px;
+  padding: 3px 5px;
+  text-align: start;
+  overflow: hidden;
+  font-size: 12px; line-height: 1.25;
+  z-index: 1;
+}
+.ev-title { display: block; font-weight: 600; overflow-wrap: break-word; -webkit-hyphens: auto; hyphens: auto; }
+.ev-time { display: block; color: var(--muted); font-size: 11px; }
+
+.cal-week .ev { padding: 2px 3px; font-size: 10.5px; border-left-width: 2px; }
+.cal-week .ev-time { font-size: 9.5px; }
+
+.now-line {
+  position: absolute; left: 0; right: 0;
+  height: 2px; background: #ff3b30; z-index: 2;
+  pointer-events: none;
+}
+.now-line::before {
+  content: ""; position: absolute; left: -4px; top: -3px;
+  width: 8px; height: 8px; border-radius: 50%; background: #ff3b30;
+}
+
+.fab {
+  position: fixed;
+  right: 20px; bottom: calc(20px + env(safe-area-inset-bottom));
+  width: 56px; height: 56px;
+  border: 0; border-radius: 50%;
+  background: var(--accent); color: #fff;
+  font-size: 30px; line-height: 1;
+  box-shadow: 0 4px 14px rgba(79, 124, 255, .45);
+  z-index: 5;
+}
+
+/* ---------- Окна ---------- */
+
+dialog {
+  border: 0; border-radius: 16px; padding: 0;
+  width: min(520px, calc(100vw - 24px));
+  max-height: calc(100dvh - 40px);
+  color: var(--text);
+}
+dialog::backdrop { background: rgba(0, 0, 0, .35); }
+
+.sheet { padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+.sheet h2 { margin: 0; font-size: 19px; }
+
+.field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+
+input, select, textarea {
+  font: inherit;
+  font-size: 16px; /* 16px — чтобы iPhone не увеличивал страницу при вводе */
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--text);
+  min-width: 0;
+}
+textarea { resize: vertical; }
+input[type="color"] { padding: 2px; width: 44px; height: 40px; flex: none; }
+
+.row { display: flex; gap: 12px; }
+.row > * { flex: 1; }
+
+.time-pick { display: flex; align-items: center; gap: 4px; color: var(--text); }
+.time-pick select { flex: 1; }
+
+.check { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+.check input { width: 20px; height: 20px; }
+
+.repeat-box { display: flex; flex-direction: column; gap: 10px; }
+.repeat-box[hidden] { display: none; }
+
+.days { display: flex; gap: 4px; }
+.day-chip { flex: 1; }
+.day-chip input { position: absolute; opacity: 0; pointer-events: none; }
+.day-chip span {
+  display: block; padding: 8px 0; text-align: center;
+  border-radius: 8px; background: var(--bg);
+  font-size: 13px; color: var(--text); cursor: pointer;
+}
+.day-chip input:checked + span { background: var(--accent); color: #fff; }
+
+.hint { font-size: 12px; color: var(--muted); margin: 0; }
+.error { color: var(--danger); font-size: 14px; margin: 0; }
+
+.actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.actions:empty { display: none; }
+
+.cats-list { display: flex; flex-direction: column; gap: 8px; }
+.cat-row { display: flex; gap: 8px; align-items: center; }
+.cat-row > input:not([type="color"]) { flex: 1; }
+.cat-fixed { width: 0; }
+
+/* ---------- Широкий экран (Mac) ---------- */
+
+@media (min-width: 768px) {
+  :root { --gutter: 56px; }
+  .cal-week { --gutter: 56px; }
+  .cal-week .ev { font-size: 12px; padding: 3px 5px; }
+  .cal-week .ev-time { font-size: 11px; }
+  .col-head { font-size: 12px; }
+}
