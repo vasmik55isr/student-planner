@@ -1,12 +1,16 @@
-// Задания и AI-план недели.
-// Задания хранятся отдельно. AI предлагает, когда их делать; предложения показываются
-// пунктиром, и в календарь попадают только принятые.
+// AI-план недели и задания.
+// План по предметам строится по расписанию пар (см. planner.js); ручные задания — дополнительно.
+// Предложения показываются пунктиром, и в календарь попадают только принятые.
 import * as db from './db.js';
 import * as D from './dates.js';
 import { $, el, makeBtn, labeled, newId, makeTimePicker, normalizeTime, normalizeDate, showMsg } from './ui.js';
 import { generateJSON, getApiKey } from './gemini.js';
 import { getDayBounds } from './settings.js';
 import { ask, confirmDanger } from './dialogs.js';
+import {
+  getPlanPrefs, computeDays, requiredBlocks, Placement, lightDaysFirst,
+  scheduleTitles, subjectForTitle, subjectName, GAP,
+} from './planner.js';
 
 let ctx; // { state, render, eventsOn, academicOn, categoryName, showWeek, openSettings }
 
@@ -58,7 +62,7 @@ function renderTasks() {
   // Сначала невыполненные (по дедлайну), выполненные — внизу
   const tasks = [...ctx.state.tasks].sort((a, b) => !!a.done - !!b.done || a.deadline.localeCompare(b.deadline));
   if (!tasks.length) {
-    list.replaceChildren(el('p', { class: 'hint', textContent: 'Заданий пока нет. Нажмите «+ Добавить задание».' }));
+    list.replaceChildren(el('p', { class: 'hint', textContent: 'Дополнительных заданий нет.' }));
     return;
   }
   list.replaceChildren(...tasks.map((t) => {
@@ -192,6 +196,11 @@ async function deleteTask() {
 // ======================================================================
 // Запрос плана у Gemini
 // ======================================================================
+// Свободные окна и нужные блоки считает приложение (planner.js).
+// AI только распределяет блоки по окнам; приложение проверяет ответ
+// и само ставит блоки, которые AI пропустил или поставил неправильно.
+
+const MAX_EXTRA = 4; // сколько дополнительных блоков перед экзаменами можно добавить за неделю
 
 const PLAN_SCHEMA = {
   type: 'OBJECT',
@@ -201,14 +210,12 @@ const PLAN_SCHEMA = {
       items: {
         type: 'OBJECT',
         properties: {
-          taskId: { type: 'STRING', description: 'id of the task, or empty string for exam preparation' },
-          title: { type: 'STRING', description: 'only for exam preparation sessions' },
+          id: { type: 'STRING', description: 'id of a block, of an extra subject or of a task' },
           date: { type: 'STRING', description: 'YYYY-MM-DD' },
           start: { type: 'STRING', description: 'HH:MM, 24-hour' },
           end: { type: 'STRING', description: 'HH:MM, 24-hour' },
-          reason: { type: 'STRING', description: 'one short sentence in Russian' },
         },
-        required: ['taskId', 'date', 'start', 'end', 'reason'],
+        required: ['id', 'date', 'start', 'end'],
       },
     },
   },
@@ -216,73 +223,64 @@ const PLAN_SCHEMA = {
 };
 
 function planPrompt(data, nowText) {
-  return `You are a study planner for a university student in Israel. Decide WHEN the student should work
-on their tasks during the days listed in the data below. The week starts on Sunday.
-Now is ${nowText}.
+  return `You are a study planner for a student in Israel. The week starts on Sunday.
+Now is ${nowText}. Your only job is to DISTRIBUTE the given study blocks over the given free windows.
+The free windows were already computed by the app: they already exclude classes, gym, other events,
+the way home after classes, meals and sleep. Do not invent other times.
 
 DATA (JSON):
-- days: the only days you may plan on. For each day: date, weekday, earliestStart and latestEnd
-  (the student's day: never plan outside it), busy (things already in the calendar: classes, gym,
-  other plans — never overlap them), academic (academic-calendar items on that day).
-- tasks: id, subject (often Hebrew), description, deadline (YYYY-MM-DD), minutesNeeded (work time still to plan).
-- upcomingExams: exam dates or exam periods from the academic calendar, from the first planning day to three weeks later.
-- courses: names of the student's courses.
+- days: date, weekday, freeWindows (start/end, HH:MM), academic (academic-calendar items on that day).
+- blocks: study blocks that must be planned. id, subject, minutes (exact length), allowedDates.
+  Subject blocks (with afterLessonOn) are preparation after a class; SAT blocks have no class.
+- extraSubjects: optional extra exam-preparation blocks (only if upcomingExams is not empty).
+- upcomingExams: exams from the academic calendar in the next three weeks.
+- tasks: optional extra homework tasks: id, subject, description, deadline (YYYY-MM-DD), minutesNeeded.
 
 RULES:
-1. Each session: a date from "days"; start and end in HH:MM 24-hour format on a 15-minute grid;
-   between earliestStart and latestEnd of that day; not overlapping any busy item or another session.
-   Leave at least 15 minutes between a session and any busy item or other session.
-2. A session is 30 to 120 minutes long. Split longer tasks into several sessions, preferably on different days.
-3. Every session of a task must be on a day BEFORE the task's deadline date. Use the deadline date itself
-   only if there is no other way. Never plan after the deadline.
-4. If a task's deadline is within the listed days, plan its full minutesNeeded. For tasks with later deadlines
-   plan a reasonable share now. Most urgent deadlines first.
-5. Do not plan regular study on days that have "holiday" or "vacation" items, unless a deadline makes it unavoidable.
-6. If upcomingExams is not empty, add extra exam-preparation sessions with taskId "" and title
-   "Подготовка к экзамену: <course name>" (use a name from "courses" exactly as written), or
-   "Подготовка к экзаменам" if the course is unknown. The closer the exam, the more preparation.
-   If upcomingExams is empty, do not add such sessions.
-7. Keep the load realistic: normally not more than about 4 hours of sessions per day. Spread the work over the days.
-8. If not everything fits, plan what fits. Never break rules 1 and 3 to fit more.
-9. For task sessions: taskId = the task's id exactly, title = "".
-10. reason: one short sentence IN RUSSIAN explaining the choice (for example "Свободное окно после пар, за 2 дня до дедлайна").
-11. Keep Hebrew names exactly as given; do not translate them.
+1. Every session lies COMPLETELY inside one free window of its day. Start on a 15-minute grid (HH:00, :15, :30, :45).
+2. Two sessions on the same day must have at least 15 minutes between them.
+3. Every block from "blocks" exactly once, with its id. Its date must be one of its allowedDates —
+   prefer the FIRST allowed date (the day of the class); use the next one only if the first has no room.
+   Length exactly "minutes" (end = start + minutes).
+4. Priority: subject blocks first, then SAT blocks, then extras, then tasks.
+5. SAT blocks: spread over the week, on different days, preferably on days with fewer other blocks
+   and not on days with "holiday" or "vacation" items.
+6. extraSubjects: only if upcomingExams is not empty; at most ${MAX_EXTRA} in total; id = the extra's id
+   (may be used several times); length exactly its minutes; more preparation for closer exams.
+7. tasks: optional. Sessions of 30 to 120 minutes, on or before the deadline date, total not more than
+   minutesNeeded. id = task id.
+8. If something does not fit, leave it out. Never break rules 1, 2 and 3 to fit more.
 
 ${JSON.stringify(data, null, 1)}`;
 }
 
+function planError(msg) {
+  showMsg($('#plan-error'), msg);
+}
+
 async function runPlan() {
-  const errBox = $('#plan-error');
-  showMsg(errBox, '');
+  planError('');
   if (!(await getApiKey())) { $('#plan-nokey').hidden = false; return; }
 
   const weekISO = $('#plan-week').value;
   const weekStart = D.fromISO(weekISO);
+  const weekEndISO = D.toISO(D.addDays(weekStart, 6));
   const todayISO = D.toISO(D.today());
-  const bounds = await getDayBounds();
   const now = new Date();
-  // Сегодня — не раньше, чем через 15 минут, по сетке 15 минут
-  const soon = Math.ceil((now.getHours() * 60 + now.getMinutes() + 15) / 15) * 15;
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const bounds = await getDayBounds();
+  const prefs = await getPlanPrefs();
 
-  const days = [];
-  for (let i = 0; i < 7; i++) {
-    const iso = D.toISO(D.addDays(weekStart, i));
-    if (iso < todayISO) continue;
-    let earliest = D.timeToMin(bounds.start);
-    if (iso === todayISO) earliest = Math.max(earliest, soon);
-    if (earliest + 30 > D.timeToMin(bounds.end)) continue; // сегодня уже поздно
-    days.push({
-      date: iso,
-      weekday: WEEKDAYS_EN[D.fromISO(iso).getDay()],
-      earliestStart: D.minToTime(earliest),
-      latestEnd: bounds.end,
-      busy: ctx.eventsOn(iso)
-        .map((e) => ({ start: e.start, end: e.end, title: e.title, category: ctx.categoryName(e.categoryId) }))
-        .sort((a, b) => a.start.localeCompare(b.start)),
-      academic: ctx.academicOn(iso).map((a) => ({ type: a.type, title: a.title })),
-    });
+  const days = computeDays({
+    weekStart, todayISO, nowMin, bounds, prefs, eventsOn: ctx.eventsOn, academicOn: ctx.academicOn,
+  });
+  if (!days.some((d) => d.windows.length)) {
+    return planError('На этой неделе не осталось свободного времени. Выберите следующую неделю.');
   }
-  if (!days.length) return showMsg(errBox, 'На этой неделе уже не осталось времени. Выберите следующую неделю.');
+  const acceptedEvents = ctx.state.events.filter((e) => e.source === 'plan');
+  const { blocks, impossible } = requiredBlocks({
+    weekStart, todayISO, prefs, eventsOn: ctx.eventsOn, days, acceptedEvents,
+  });
 
   const firstISO = days[0].date;
   const lastISO = days[days.length - 1].date;
@@ -291,111 +289,207 @@ async function runPlan() {
   const exams = ctx.state.academic
     .filter((a) => a.type === 'exam' && a.endDate >= firstISO && a.startDate <= examEnd)
     .map((a) => ({ title: a.title, startDate: a.startDate, endDate: a.endDate }));
-  if (!tasks.length && !exams.length) {
-    return showMsg(errBox, 'Нет заданий, которым нужно время: добавьте задание или проверьте дедлайны.');
+
+  // Дополнительные блоки перед экзаменами — по предметам, которые есть в расписании
+  const weekSubjects = [...new Set(scheduleTitles(ctx.state.events).map((t) => subjectForTitle(t, prefs)).filter(Boolean))];
+  const extras = exams.length
+    ? weekSubjects.map((id) => ({ id: `extra-${id}`, subjectId: id, subject: subjectName(id), minutes: prefs.durations[id] }))
+    : [];
+
+  if (!blocks.length && !tasks.length && !extras.length) {
+    return planError(impossible.length
+      ? 'Для блоков после пар не осталось подходящего времени на этой неделе.'
+      : 'Нечего планировать: на этой неделе нет пар по предметам плана (проверьте расписание '
+        + 'и сопоставление предметов в Настройках), все блоки уже в календаре, а заданий нет.');
   }
 
-  const courses = [...new Set([
-    ...ctx.state.events.filter((e) => e.source === 'schedule').map((e) => e.title),
-    ...ctx.state.tasks.map((t) => t.subject),
-  ])];
   const data = {
-    days,
+    days: days.map((d) => ({
+      date: d.date,
+      weekday: WEEKDAYS_EN[D.fromISO(d.date).getDay()],
+      freeWindows: d.windows.map((w) => ({ start: D.minToTime(w.s), end: D.minToTime(w.e) })),
+      academic: d.academic,
+    })),
+    blocks: blocks.map((b) => ({
+      id: b.id,
+      subject: subjectName(b.subjectId),
+      minutes: b.minutes,
+      ...(b.afterLesson ? { afterLessonOn: b.afterLesson } : {}),
+      allowedDates: b.allowedDates,
+    })),
+    extraSubjects: extras.map(({ id, subject, minutes }) => ({ id, subject, minutes })),
+    upcomingExams: exams,
     tasks: tasks.map((t) => ({
       id: t.id, subject: t.subject, description: t.description, deadline: t.deadline, minutesNeeded: remainingMinutes(t),
     })),
-    upcomingExams: exams,
-    courses,
   };
-  const nowText = `${todayISO} (${WEEKDAYS_EN[now.getDay()]}), ${D.minToTime(now.getHours() * 60 + now.getMinutes())}`;
+  const nowText = `${todayISO} (${WEEKDAYS_EN[now.getDay()]}), ${D.minToTime(nowMin)}`;
 
   const btn = $('#plan-run');
   btn.disabled = true;
   btn.textContent = 'AI думает… (до минуты)';
   try {
     const result = await generateJSON([{ text: planPrompt(data, nowText) }], PLAN_SCHEMA);
-    const { sessions, dropped } = checkSessions(result.sessions || [], days, tasks);
+    const plan = buildPlan(result.sessions || [], days, blocks, extras, tasks);
 
     // Старые непринятые предложения на эту неделю заменяем новыми
-    const weekEndISO = D.toISO(D.addDays(weekStart, 6));
     const old = ctx.state.suggestions.filter((s) => s.date >= weekISO && s.date <= weekEndISO);
     for (const s of old) await db.remove('suggestions', s.id);
     const oldIds = new Set(old.map((s) => s.id));
     ctx.state.suggestions = ctx.state.suggestions.filter((s) => !oldIds.has(s.id));
-    for (const s of sessions) {
+    for (const s of plan.sessions) {
       await db.put('suggestions', s);
       ctx.state.suggestions.push(s);
     }
 
     $('#tasks-dialog').close();
     ctx.showWeek(weekStart);
-    openSuggestionList(planSummary(sessions, dropped, tasks, lastISO));
+    openSuggestionList(planSummary(plan, impossible, prefs, bounds, tasks, lastISO));
   } catch (err) {
     console.error(err);
-    showMsg(errBox, err.message || 'Что-то пошло не так.');
+    planError(err.message || 'Что-то пошло не так.');
   } finally {
     btn.disabled = false;
     btn.textContent = 'Предложить план';
   }
 }
 
-// Проверить ответ AI: убрать занятия, которые не по правилам (AI иногда ошибается)
-function checkSessions(raw, days, tasks) {
-  const dayMap = new Map(days.map((d) => [d.date, d]));
-  const taken = new Map(days.map((d) => [d.date, d.busy.map((b) => ({ start: b.start, end: b.end }))]));
-  const sessions = [];
-  let dropped = 0;
-
-  const items = raw
-    .map((r) => ({ ...r, date: normalizeDate(r.date), start: normalizeTime(r.start), end: normalizeTime(r.end) }))
-    .sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.start).localeCompare(String(b.start)));
-
-  for (const r of items) {
-    const day = dayMap.get(r.date);
-    const task = r.taskId ? tasks.find((t) => t.id === r.taskId) : null;
-    const title = task ? taskTitle(task) : String(r.title || '').trim();
-    const ok = day && r.start && r.end
-      && D.timeToMin(r.end) > D.timeToMin(r.start)
-      && D.timeToMin(r.start) >= D.timeToMin(day.earliestStart)
-      && D.timeToMin(r.end) <= D.timeToMin(day.latestEnd)
-      && (r.taskId ? task && r.date <= task.deadline : title)
-      && !taken.get(r.date).some((b) => overlaps(b, r));
-    if (!ok) { dropped++; continue; }
-    taken.get(r.date).push({ start: r.start, end: r.end });
-    sessions.push({
-      id: newId(),
-      isSuggestion: true,
-      taskId: task ? task.id : null,
-      title,
-      date: r.date,
-      start: r.start,
-      end: r.end,
-      reason: String(r.reason || '').trim(),
-      createdAt: new Date().toISOString(),
-    });
-  }
-  return { sessions, dropped };
+function makeSuggestion(fields, date, s, e) {
+  return {
+    id: newId(),
+    isSuggestion: true,
+    kind: fields.kind,                 // 'subject' | 'sat' | 'extra' | 'task'
+    subjectId: fields.subjectId || null,
+    planBlock: fields.key || null,     // «предмет:день пары» — чтобы не предлагать снова после принятия
+    taskId: fields.taskId || null,
+    title: fields.title,
+    date,
+    start: D.minToTime(s),
+    end: D.minToTime(e),
+    createdAt: new Date().toISOString(),
+  };
 }
 
-function planSummary(sessions, dropped, tasks, lastISO) {
+// Проверить ответ AI и дорасставить пропущенное. Ничего, что нарушает ограничения, не проходит.
+function buildPlan(raw, days, blocks, extras, tasks) {
+  const place = new Placement(days);
+  const blockById = new Map(blocks.map((b) => [b.id, b]));
+  const extraById = new Map(extras.map((x) => [x.id, x]));
+  const taskById = new Map(tasks.map((t) => [t.id, t]));
+  const prio = (r) => {
+    const b = blockById.get(r.id);
+    if (b) return b.kind === 'subject' ? 0 : 1;
+    return extraById.has(r.id) ? 2 : 3;
+  };
+  const items = raw.map((r) => {
+    const start = normalizeTime(r.start);
+    const end = normalizeTime(r.end);
+    return {
+      id: String(r.id || ''),
+      date: normalizeDate(r.date),
+      s: start ? D.timeToMin(start) : null,
+      e: end ? D.timeToMin(end) : null,
+    };
+  }).sort((a, b) => prio(a) - prio(b) || String(a.date).localeCompare(String(b.date)) || a.s - b.s);
+
+  const used = new Set();
+  const sessions = [];
+  const taskMinutes = new Map();
+  let extrasCount = 0;
+  let droppedOther = 0; // неправильные доп. блоки и задания (их приложение не дописывает)
+
+  for (const r of items) {
+    if (!r.date || r.s == null) { droppedOther++; continue; }
+    const b = blockById.get(r.id);
+    if (b) {
+      const e = r.s + b.minutes; // длительность всегда из настроек
+      if (used.has(b.id) || !b.allowedDates.includes(r.date) || !place.fits(r.date, r.s, e)) continue;
+      place.add(r.date, r.s, e);
+      used.add(b.id);
+      sessions.push(makeSuggestion({ ...b, title: subjectName(b.subjectId) }, r.date, r.s, e));
+      continue;
+    }
+    const x = extraById.get(r.id);
+    if (x) {
+      const e = r.s + x.minutes;
+      if (extrasCount >= MAX_EXTRA || !place.fits(r.date, r.s, e)) { droppedOther++; continue; }
+      place.add(r.date, r.s, e);
+      extrasCount++;
+      sessions.push(makeSuggestion({ kind: 'extra', subjectId: x.subjectId, title: x.subject }, r.date, r.s, e));
+      continue;
+    }
+    const t = taskById.get(r.id);
+    const len = r.e - r.s;
+    const total = (taskMinutes.get(r.id) || 0) + len;
+    if (!t || r.e == null || len < 30 || len > 120 || r.date > t.deadline
+      || total > remainingMinutes(t) || !place.fits(r.date, r.s, r.e)) { droppedOther++; continue; }
+    place.add(r.date, r.s, r.e);
+    taskMinutes.set(r.id, total);
+    sessions.push(makeSuggestion({ kind: 'task', taskId: t.id, title: taskTitle(t) }, r.date, r.s, r.e));
+  }
+
+  // Блоки, которые AI пропустил или поставил неправильно, приложение ставит само
+  let filledByApp = 0;
+  const unplaced = [];
+  const satDates = () => new Set(sessions.filter((s) => s.kind === 'sat').map((s) => s.date));
+  for (const b of blocks.filter((x) => !used.has(x.id))) {
+    let dates = b.allowedDates;
+    if (b.kind === 'sat') {
+      const taken = satDates();
+      const order = lightDaysFirst(place, dates);
+      dates = [...order.filter((d) => !taken.has(d)), ...order.filter((d) => taken.has(d))];
+    }
+    const date = dates.find((d) => place.findSlot(d, b.minutes) != null);
+    if (!date) { unplaced.push(b); continue; }
+    const s = place.findSlot(date, b.minutes);
+    place.add(date, s, s + b.minutes);
+    filledByApp++;
+    sessions.push(makeSuggestion({ ...b, title: subjectName(b.subjectId) }, date, s, s + b.minutes));
+  }
+
+  sessions.sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
+  return { sessions, filledByApp, droppedOther, unplaced };
+}
+
+function planSummary(plan, impossible, prefs, bounds, tasks, lastISO) {
+  const { sessions, filledByApp, droppedOther, unplaced } = plan;
   const lines = [];
   if (sessions.length) {
-    lines.push(`AI предлагает занятий: ${sessions.length}. Они показаны в календаре пунктиром. `
-      + 'Примите те, что подходят, — только они попадут в календарь.');
+    const counts = new Map();
+    for (const s of sessions) {
+      const name = s.kind === 'task' ? 'Задания' : s.kind === 'extra' ? `${s.title} (экзамен)` : s.title;
+      counts.set(name, (counts.get(name) || 0) + 1);
+    }
+    lines.push(`Предложено блоков: ${sessions.length} — ${[...counts].map(([n, c]) => `${n} ×${c}`).join(', ')}. `
+      + 'Они показаны в календаре пунктиром. Примите подходящие — только они попадут в календарь.');
   } else {
-    lines.push('AI не нашёл, куда поставить занятия. Попробуйте другую неделю или освободите время.');
+    lines.push('Не нашлось, куда поставить блоки. Попробуйте другую неделю или освободите время.');
   }
-  if (dropped) {
-    const word = plural(dropped, 'предложение', 'предложения', 'предложений');
-    lines.push(`Ещё ${dropped} ${word} AI не показано: они пересекались с вашими делами или нарушали дедлайн.`);
+  lines.push(`Учтено: дорога домой ${prefs.commute} мин, еда ${prefs.meal} мин, последний блок до ${bounds.end}, `
+    + `перерыв между блоками ${GAP} мин.`);
+  if (filledByApp) {
+    lines.push(`${filledByApp} ${plural(filledByApp, 'блок', 'блока', 'блоков')} AI пропустил или поставил `
+      + 'с нарушением ограничений — приложение расставило их само.');
   }
+  if (droppedOther) {
+    lines.push(`Ещё ${droppedOther} ${plural(droppedOther, 'предложение', 'предложения', 'предложений')} AI `
+      + `не ${droppedOther === 1 ? 'показано: оно нарушало' : 'показаны: они нарушали'} ограничения.`);
+  }
+  const missed = [...impossible, ...unplaced.filter((b) => b.kind === 'subject')];
+  if (missed.length) {
+    lines.push('Не нашлось свободного времени: '
+      + missed.map((b) => `${subjectName(b.subjectId)} (после пары ${dayLabel(b.afterLesson)})`).join(', ') + '.');
+  }
+  const satMissed = unplaced.filter((b) => b.kind === 'sat').length;
+  if (satMissed) lines.push(`SAT: не хватило свободных окон ещё для ${satMissed} ${plural(satMissed, 'блока', 'блоков', 'блоков')}.`);
+
   // Каким заданиям с дедлайном на этой неделе не хватило времени
   const short = tasks.filter((t) => t.deadline <= lastISO).map((t) => {
     const proposed = sessions.filter((s) => s.taskId === t.id).reduce((sum, s) => sum + minutesOf(s), 0);
     return { t, left: remainingMinutes(t) - proposed };
   }).filter((x) => x.left > 0);
   if (short.length) {
-    lines.push('Не хватило времени: ' + short.map((x) => `«${x.t.subject}» (ещё ${formatDuration(x.left)})`).join(', ') + '.');
+    lines.push('Заданиям не хватило времени: ' + short.map((x) => `«${x.t.subject}» (ещё ${formatDuration(x.left)})`).join(', ') + '.');
   }
   return lines.join('\n');
 }
@@ -426,6 +520,8 @@ async function acceptSuggestion(s, date = s.date, start = s.start, end = s.end) 
     end,
     categoryId: 'homework',
     note: task ? `Дедлайн: ${D.formatDate(D.fromISO(task.deadline))}` : '',
+    planSubject: s.subjectId || null, // предмет плана (алгебра, SAT…)
+    planBlock: s.planBlock || null,   // блок после какой пары — чтобы не предлагать его снова
     repeat: null,
     skip: [],
     source: 'plan',            // добавлено из AI-плана
@@ -457,8 +553,8 @@ export function openSuggestion(s, editMode = false) {
 function suggestionInfo(s) {
   const task = s.taskId ? findTask(s.taskId) : null;
   return [
-    el('div', { class: 'sugg-title', dir: 'auto', textContent: s.title }),
-    el('p', { class: 'sugg-when', textContent: `${D.DAY_LONG[D.fromISO(s.date).getDay()]}, ${D.formatDate(D.fromISO(s.date))} · ${s.start}–${s.end}` }),
+    el('div', { class: 'sugg-title', dir: 'auto', textContent: `${s.title} — ${s.start}–${s.end}` }),
+    el('p', { class: 'sugg-when', textContent: `${D.DAY_LONG[D.fromISO(s.date).getDay()]}, ${D.formatDate(D.fromISO(s.date))}` }),
     s.reason ? el('p', { class: 'hint', dir: 'auto', textContent: `💡 ${s.reason}` }) : null,
     task ? el('p', { class: 'hint', textContent: `Дедлайн задания: ${dayLabel(task.deadline)}` }) : null,
   ];
@@ -557,6 +653,11 @@ export async function initPlan(context) {
   $('#tasks-close').addEventListener('click', () => $('#tasks-dialog').close());
   $('#plan-run').addEventListener('click', runPlan);
   $('#plan-open-settings').addEventListener('click', () => { $('#tasks-dialog').close(); ctx.openSettings(); });
+  $('#plan-prefs').addEventListener('click', async () => {
+    $('#tasks-dialog').close();
+    await ctx.openSettings();
+    $('#pp-durations').closest('section').scrollIntoView({ block: 'start' });
+  });
 
   $('#plan-list-close').addEventListener('click', () => $('#plan-list-dialog').close());
   $('#plan-banner-open').addEventListener('click', () => openSuggestionList());

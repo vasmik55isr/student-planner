@@ -323,6 +323,14 @@ input[type="date"] { width: 100%; }
 .sugg-title { font-weight: 600; font-size: 16px; }
 .sugg-when { margin: 0; font-size: 14px; }
 
+/* Настройки AI-плана */
+.pp-list { display: flex; flex-direction: column; gap: 6px; }
+.pp-row { display: flex; align-items: center; gap: 8px; }
+.pp-row > span:first-child { flex: 1; min-width: 0; }
+.pp-title { font-weight: 600; overflow-wrap: anywhere; }
+.pp-auto { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 1px 5px; }
+.pp-auto[hidden] { display: none; }
+
 /* ---------- Широкий экран (Mac) ---------- */
 
 @media (min-width: 768px) {

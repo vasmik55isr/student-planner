@@ -110,7 +110,7 @@
     <div class="sheet">
       <h2>Меню</h2>
       <div class="menu-list">
-        <button class="menu-item" data-action="tasks">📝 Задания и AI-план</button>
+        <button class="menu-item" data-action="tasks">✨ AI-план и задания</button>
         <button class="menu-item" data-action="schedule">📷 Загрузить расписание</button>
         <button class="menu-item" data-action="academic">🎓 Академический календарь</button>
         <button class="menu-item" data-action="categories">🎨 Категории</button>
@@ -226,23 +226,28 @@
   <!-- Список заданий и запуск AI-плана -->
   <dialog id="tasks-dialog">
     <div class="sheet">
-      <h2>Задания</h2>
-      <div class="actions start">
-        <button id="task-add" class="btn">+ Добавить задание</button>
+      <h2>✨ AI-план недели</h2>
+      <p class="hint">План строится по расписанию пар: после каждого дня с парой — блок подготовки
+        по предмету, плюс SAT в свободное время. Приложение само считает свободные окна (с учётом пар,
+        зала, других дел, дороги, еды и сна), а AI распределяет блоки. В календарь попадут только
+        предложения, которые вы примете.</p>
+      <label class="field">На какую неделю?
+        <select id="plan-week"></select>
+      </label>
+      <div id="plan-nokey" class="notice" hidden>
+        <p>Для AI-плана нужен ключ Gemini.</p>
+        <button id="plan-open-settings" class="btn">Открыть настройки</button>
       </div>
-      <div id="tasks-list" class="review-list"></div>
+      <p id="plan-error" class="error" hidden></p>
+      <button id="plan-prefs" class="btn">Предметы и ограничения…</button>
       <section class="plan-box">
-        <h3>✨ AI-план</h3>
-        <p class="hint">AI посмотрит на пары, зал, другие дела, свободное время и академический календарь
-          и предложит, когда делать задания. В календарь попадут только те предложения, которые вы примете.</p>
-        <label class="field">На какую неделю?
-          <select id="plan-week"></select>
-        </label>
-        <div id="plan-nokey" class="notice" hidden>
-          <p>Для AI-плана нужен ключ Gemini.</p>
-          <button id="plan-open-settings" class="btn">Открыть настройки</button>
+        <h3>Дополнительные задания (по желанию)</h3>
+        <p class="hint">Если есть отдельное задание с дедлайном — добавьте его, и AI поставит его
+          в оставшееся свободное время.</p>
+        <div class="actions start">
+          <button id="task-add" class="btn">+ Добавить задание</button>
         </div>
-        <p id="plan-error" class="error" hidden></p>
+        <div id="tasks-list" class="review-list"></div>
       </section>
       <div class="actions sticky-actions">
         <button id="tasks-close" class="btn">Закрыть</button>
@@ -323,12 +328,37 @@
       </section>
       <section class="step">
         <h3>Мой день</h3>
-        <p class="hint">AI-план не будет ставить занятия раньше начала и позже конца дня.</p>
+        <p class="hint">AI-план не ставит блоки раньше начала дня, а последний блок заканчивается
+          не позже указанного времени (сон около 23:00).</p>
         <div class="row">
           <div class="field" id="day-start-box"><span>Начало дня</span></div>
-          <div class="field" id="day-end-box"><span>Конец дня</span></div>
+          <div class="field" id="day-end-box"><span>Последний блок до</span></div>
         </div>
+        <div class="row">
+          <label class="field">Дорога домой после пар
+            <select id="pp-commute"></select>
+          </label>
+          <label class="field">Еда после возвращения
+            <select id="pp-meal"></select>
+          </label>
+        </div>
+        <p class="hint">В дни без пар дорога не учитывается, а еда — это обед около 13:00.
+          Между блоками всегда остаётся минимум 15 минут.</p>
         <p id="day-status" class="hint" hidden></p>
+      </section>
+      <section class="step">
+        <h3>Предметы AI-плана</h3>
+        <p class="hint">После каждого дня с парой по предмету план ставит блок подготовки.
+          SAT ставится в свободные окна недели. Длительность блока — для каждого предмета.</p>
+        <div id="pp-durations" class="pp-list"></div>
+        <label class="field">Блоков SAT в неделю
+          <select id="pp-sat"></select>
+        </label>
+        <h3>Предметы из расписания</h3>
+        <p class="hint">Какой предмет из расписания пар какому предмету плана соответствует.
+          Подобрано автоматически — можно исправить.</p>
+        <div id="pp-map" class="pp-list"></div>
+        <p id="pp-status" class="hint" hidden></p>
       </section>
       <div class="actions">
         <button id="settings-close" class="btn">Готово</button>

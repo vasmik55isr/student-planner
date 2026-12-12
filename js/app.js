@@ -568,7 +568,7 @@ async function init() {
 
   fillTimeSelects();
   bindUI();
-  initSettings();
+  initSettings(state);
   initImports({ state, render, openSettings });
   await initPlan({
     state,
