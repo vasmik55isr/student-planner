@@ -9,7 +9,7 @@ import { getDayBounds } from './settings.js';
 import { ask, confirmDanger } from './dialogs.js';
 import {
   getPlanPrefs, computeDays, requiredBlocks, Placement, lightDaysFirst,
-  scheduleTitles, subjectForTitle, subjectName, GAP,
+  scheduleTitles, subjectForTitle, subjectName, GAP, PLAN_SUBJECTS,
 } from './planner.js';
 
 let ctx; // { state, render, eventsOn, academicOn, categoryName, showWeek, openSettings }
@@ -113,9 +113,87 @@ function fillPlanWeeks() {
   sel.selectedIndex = D.today().getDay() === 6 ? 1 : 0;
 }
 
+// ======================================================================
+// Пожелания к плану: текст на неделю и кнопки-шаблоны
+// ======================================================================
+
+const DEFAULT_TEMPLATES = [
+  { label: 'Добавить зал', text: 'Найди время для зала 3 раза в неделю по 1,5 часа, лучше в разные дни.' },
+  { label: 'Лёгкая неделя', text: 'Лёгкая неделя: оставь только блоки после пар, SAT не больше одного раза, вечера по возможности свободные.' },
+  { label: 'Больше подготовки к экзаменам', text: 'Больше подготовки к экзаменам: добавь дополнительные блоки по предметам, у которых скоро экзамен.' },
+];
+
+const getTemplates = async () => (await db.getSetting('wishTemplates')) || DEFAULT_TEMPLATES.map((t) => ({ ...t }));
+
+// Текст пожеланий запоминается для каждой недели отдельно
+async function loadWeekWishes() {
+  const all = (await db.getSetting('weekWishes')) || {};
+  $('#plan-wishes').value = all[$('#plan-week').value] || '';
+}
+
+async function saveWeekWishes() {
+  const all = (await db.getSetting('weekWishes')) || {};
+  const week = $('#plan-week').value;
+  const text = $('#plan-wishes').value.trim();
+  if (text) all[week] = $('#plan-wishes').value; else delete all[week];
+  // Старые недели больше не нужны
+  const oldest = D.toISO(D.addDays(D.startOfWeek(D.today()), -7));
+  for (const k of Object.keys(all)) if (k < oldest) delete all[k];
+  await db.setSetting('weekWishes', all);
+}
+
+function insertWish(text) {
+  const area = $('#plan-wishes');
+  const cur = area.value.replace(/\s+$/, '');
+  if (cur.includes(text)) return; // этот шаблон уже вставлен
+  area.value = cur ? `${cur}\n${text}` : text;
+  saveWeekWishes();
+}
+
+async function renderTemplateChips() {
+  const tpls = await getTemplates();
+  $('#plan-templates').replaceChildren(...tpls.map((t) => el('button', {
+    type: 'button', class: 'chip', dir: 'auto', textContent: `+ ${t.label}`, onclick: () => insertWish(t.text),
+  })));
+}
+
+async function renderPermanentHint() {
+  const perm = ((await getPlanPrefs()).permanentWishes || '').trim();
+  showMsg($('#plan-perm'), perm ? `Постоянные пожелания (из Настроек) тоже учитываются: «${perm}»` : '');
+}
+
+// ---------- Окно «Шаблоны пожеланий» ----------
+
+function templateCard(t = { label: '', text: '' }) {
+  const card = el('div', { class: 'review-card tpl-card' },
+    el('input', { class: 'tpl-label', dir: 'auto', maxLength: 40, placeholder: 'Название кнопки', value: t.label }),
+    el('textarea', { class: 'tpl-text', dir: 'auto', rows: 2, maxLength: 500, placeholder: 'Текст пожелания', value: t.text }));
+  card.append(el('div', { class: 'actions start' }, makeBtn('Удалить', 'btn btn-danger', () => card.remove())));
+  return card;
+}
+
+async function openTemplates() {
+  $('#tpl-list').replaceChildren(...(await getTemplates()).map(templateCard));
+  showMsg($('#tpl-error'), '');
+  $('#tpl-dialog').showModal();
+}
+
+async function saveTemplates() {
+  const cards = [...$('#tpl-list').querySelectorAll('.tpl-card')];
+  const tpls = cards.map((c) => ({ label: $('.tpl-label', c).value.trim(), text: $('.tpl-text', c).value.trim() }))
+    .filter((t) => t.label || t.text);
+  if (tpls.some((t) => !t.label || !t.text)) return showMsg($('#tpl-error'), 'У каждого шаблона должны быть название и текст.');
+  await db.setSetting('wishTemplates', tpls);
+  $('#tpl-dialog').close();
+  renderTemplateChips();
+}
+
 export async function openTasks() {
   renderTasks();
   fillPlanWeeks();
+  await loadWeekWishes();
+  await renderTemplateChips();
+  await renderPermanentHint();
   showMsg($('#plan-error'), '');
   $('#plan-nokey').hidden = !!(await getApiKey());
   $('#tasks-dialog').showModal();
@@ -218,11 +296,92 @@ const PLAN_SCHEMA = {
         required: ['id', 'date', 'start', 'end'],
       },
     },
+    blockedTimes: {
+      type: 'ARRAY',
+      description: 'times when the student is busy according to the wishes',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          date: { type: 'STRING', description: 'YYYY-MM-DD' },
+          start: { type: 'STRING', description: 'HH:MM' },
+          end: { type: 'STRING', description: 'HH:MM' },
+          reason: { type: 'STRING', description: 'short, in Russian' },
+        },
+        required: ['date', 'start', 'end'],
+      },
+    },
+    activities: {
+      type: 'ARRAY',
+      description: 'extra sessions requested in the wishes (gym, other activities, more study)',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          category: { type: 'STRING', description: 'gym, other or study' },
+          title: { type: 'STRING', description: 'in Russian, e.g. Зал' },
+          subject: { type: 'STRING', description: 'only for study: Алгебра, Физика, Геометрия, Английский or SAT' },
+          date: { type: 'STRING', description: 'YYYY-MM-DD' },
+          start: { type: 'STRING', description: 'HH:MM, 24-hour' },
+          end: { type: 'STRING', description: 'HH:MM, 24-hour' },
+        },
+        required: ['category', 'title', 'date', 'start', 'end'],
+      },
+    },
+    skipBlocks: {
+      type: 'ARRAY',
+      description: 'blocks left out because the student asked for it',
+      items: {
+        type: 'OBJECT',
+        properties: { id: { type: 'STRING' }, reason: { type: 'STRING', description: 'in Russian' } },
+        required: ['id'],
+      },
+    },
+    unmetWishes: {
+      type: 'ARRAY',
+      description: 'wishes (or parts of wishes) that could not be fulfilled',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          wish: { type: 'STRING', description: 'short quote of the wish' },
+          reason: { type: 'STRING', description: 'why, in simple Russian' },
+        },
+        required: ['wish', 'reason'],
+      },
+    },
   },
   required: ['sessions'],
 };
 
-function planPrompt(data, nowText) {
+const MAX_ACTIVITIES = 14; // сколько дополнительных занятий по пожеланиям можно добавить за неделю
+const ACTIVITY_CATEGORY = { gym: 'gym', other: 'other', study: 'homework' };
+
+function wishesPrompt(wishes, bounds) {
+  if (!wishes.permanent && !wishes.week) return '';
+  return `
+STUDENT'S WISHES (written in Russian by the student). Follow them as well as you can,
+but rules 1 and 2 are always stronger. Wishes for this week are more important than permanent ones.
+- Permanent wishes (for every week): ${wishes.permanent ? JSON.stringify(wishes.permanent) : '(none)'}
+- Wishes for this week: ${wishes.week ? JSON.stringify(wishes.week) : '(none)'}
+
+How to use the wishes:
+a) "I am busy / not available / no study at some time" → add the time to "blockedTimes" for EVERY affected date
+   of this week (date, start, end, short reason in Russian). "After 17:00" means 17:00–${bounds.end};
+   "before 12:00" means from the start of the day to 12:00. Put nothing into blocked times.
+b) A non-study activity (gym, sport, training, walk, music, meeting…) → sessions in "activities":
+   category "gym" for gym/sport/fitness/training/running, otherwise "other"; short Russian title
+   (e.g. "Зал"); length exactly as requested (1,5 часа = 90 minutes); preferably on different days.
+   Count activities from "alreadyPlanned": if 2 gym sessions are already planned and 3 are wanted, add only 1.
+c) More study (more SAT, more exam preparation, extra practice…) → "activities" with category "study"
+   and subject exactly one of: ${PLAN_SUBJECTS.map((x) => x.name).join(', ')}. Title = the subject.
+d) A lighter week / fewer blocks of something → you may put such block ids into "skipBlocks" with a reason.
+   Never skip blocks without such a wish.
+e) Activities follow rules 1 and 2 (inside a free window, 15-minute grid, 15 minutes between sessions)
+   and never overlap blockedTimes. At most ${MAX_ACTIVITIES} activities.
+f) For every wish (or part of a wish) that you cannot fulfil completely, add an item to "unmetWishes"
+   with a short quote of the wish and a simple reason in Russian (for example "не хватило свободных окон").
+`;
+}
+
+function planPrompt(data, nowText, wishes, bounds) {
   return `You are a study planner for a student in Israel. The week starts on Sunday.
 Now is ${nowText}. Your only job is to DISTRIBUTE the given study blocks over the given free windows.
 The free windows were already computed by the app: they already exclude classes, gym, other events,
@@ -235,11 +394,13 @@ DATA (JSON):
 - extraSubjects: optional extra exam-preparation blocks (only if upcomingExams is not empty).
 - upcomingExams: exams from the academic calendar in the next three weeks.
 - tasks: optional extra homework tasks: id, subject, description, deadline (YYYY-MM-DD), minutesNeeded.
+- alreadyPlanned: sessions from earlier plans that the student already accepted (they are already
+  excluded from the free windows).
 
 RULES:
 1. Every session lies COMPLETELY inside one free window of its day. Start on a 15-minute grid (HH:00, :15, :30, :45).
 2. Two sessions on the same day must have at least 15 minutes between them.
-3. Every block from "blocks" exactly once, with its id. Its date must be one of its allowedDates —
+3. Every block from "blocks" exactly once, with its id (unless it is in "skipBlocks" because of a wish). Its date must be one of its allowedDates —
    prefer the FIRST allowed date (the day of the class); use the next one only if the first has no room.
    Length exactly "minutes" (end = start + minutes).
 4. Priority: subject blocks first, then SAT blocks, then extras, then tasks.
@@ -250,7 +411,7 @@ RULES:
 7. tasks: optional. Sessions of 30 to 120 minutes, on or before the deadline date, total not more than
    minutesNeeded. id = task id.
 8. If something does not fit, leave it out. Never break rules 1, 2 and 3 to fit more.
-
+${wishesPrompt(wishes, bounds)}
 ${JSON.stringify(data, null, 1)}`;
 }
 
@@ -296,7 +457,9 @@ async function runPlan() {
     ? weekSubjects.map((id) => ({ id: `extra-${id}`, subjectId: id, subject: subjectName(id), minutes: prefs.durations[id] }))
     : [];
 
-  if (!blocks.length && !tasks.length && !extras.length) {
+  const wishes = { permanent: (prefs.permanentWishes || '').trim(), week: $('#plan-wishes').value.trim() };
+  const hasWishes = !!(wishes.permanent || wishes.week);
+  if (!blocks.length && !tasks.length && !extras.length && !wishes.week) {
     return planError(impossible.length
       ? 'Для блоков после пар не осталось подходящего времени на этой неделе.'
       : 'Нечего планировать: на этой неделе нет пар по предметам плана (проверьте расписание '
@@ -322,6 +485,9 @@ async function runPlan() {
     tasks: tasks.map((t) => ({
       id: t.id, subject: t.subject, description: t.description, deadline: t.deadline, minutesNeeded: remainingMinutes(t),
     })),
+    alreadyPlanned: acceptedEvents.filter((e) => e.date >= weekISO && e.date <= weekEndISO).map((e) => ({
+      title: e.title, category: ctx.categoryName(e.categoryId), date: e.date, start: e.start, end: e.end,
+    })),
   };
   const nowText = `${todayISO} (${WEEKDAYS_EN[now.getDay()]}), ${D.minToTime(nowMin)}`;
 
@@ -329,8 +495,8 @@ async function runPlan() {
   btn.disabled = true;
   btn.textContent = 'AI думает… (до минуты)';
   try {
-    const result = await generateJSON([{ text: planPrompt(data, nowText) }], PLAN_SCHEMA);
-    const plan = buildPlan(result.sessions || [], days, blocks, extras, tasks);
+    const result = await generateJSON([{ text: planPrompt(data, nowText, wishes, bounds) }], PLAN_SCHEMA);
+    const plan = buildPlan(result, days, blocks, extras, tasks, hasWishes);
 
     // Старые непринятые предложения на эту неделю заменяем новыми
     const old = ctx.state.suggestions.filter((s) => s.date >= weekISO && s.date <= weekEndISO);
@@ -344,7 +510,7 @@ async function runPlan() {
 
     $('#tasks-dialog').close();
     ctx.showWeek(weekStart);
-    openSuggestionList(planSummary(plan, impossible, prefs, bounds, tasks, lastISO));
+    openSuggestionList(planSummary(plan, impossible, prefs, bounds, tasks, lastISO, hasWishes));
   } catch (err) {
     console.error(err);
     planError(err.message || 'Что-то пошло не так.');
@@ -358,8 +524,10 @@ function makeSuggestion(fields, date, s, e) {
   return {
     id: newId(),
     isSuggestion: true,
-    kind: fields.kind,                 // 'subject' | 'sat' | 'extra' | 'task'
+    kind: fields.kind,                 // 'subject' | 'sat' | 'extra' | 'task' | 'activity'
+    categoryId: fields.categoryId || 'homework', // Зал, Другое — для занятий по пожеланиям
     subjectId: fields.subjectId || null,
+    reason: fields.reason || null,
     planBlock: fields.key || null,     // «предмет:день пары» — чтобы не предлагать снова после принятия
     taskId: fields.taskId || null,
     title: fields.title,
@@ -371,8 +539,43 @@ function makeSuggestion(fields, date, s, e) {
 }
 
 // Проверить ответ AI и дорасставить пропущенное. Ничего, что нарушает ограничения, не проходит.
-function buildPlan(raw, days, blocks, extras, tasks) {
+const timeRange = (date, s, e) => `${dayLabel(date)} ${D.minToTime(s)}–${D.minToTime(e)}`;
+
+function readTime(r) {
+  const start = normalizeTime(r.start);
+  const end = normalizeTime(r.end);
+  return { date: normalizeDate(r.date), s: start ? D.timeToMin(start) : null, e: end ? D.timeToMin(end) : null };
+}
+
+// Найти предмет плана по названию от AI («Физика», «SAT»…)
+function planSubjectByName(name) {
+  const n = String(name || '').trim().toLowerCase();
+  return PLAN_SUBJECTS.find((x) => x.name.toLowerCase() === n)?.id || null;
+}
+
+function buildPlan(result, days, blocks, extras, tasks, hasWishes) {
+  const raw = result.sessions || [];
   const place = new Placement(days);
+
+  // Пожелания «в это время я занят» — убираем это время из свободных окон
+  const blockedApplied = [];
+  if (hasWishes) {
+    for (const b of result.blockedTimes || []) {
+      const t = readTime(b);
+      if (!t.date || t.s == null || t.e == null) continue;
+      const reason = String(b.reason || '').trim();
+      if (place.block(t.date, t.s, t.e, reason)) blockedApplied.push({ ...t, reason });
+    }
+  }
+  // Блоки, которые пользователь попросил не ставить (например, «лёгкая неделя»)
+  const skipped = new Map();
+  if (hasWishes) {
+    for (const x of result.skipBlocks || []) {
+      const b = blocks.find((y) => y.id === String(x.id));
+      if (b) skipped.set(b.id, String(x.reason || '').trim());
+    }
+  }
+
   const blockById = new Map(blocks.map((b) => [b.id, b]));
   const extraById = new Map(extras.map((x) => [x.id, x]));
   const taskById = new Map(tasks.map((t) => [t.id, t]));
@@ -381,29 +584,46 @@ function buildPlan(raw, days, blocks, extras, tasks) {
     if (b) return b.kind === 'subject' ? 0 : 1;
     return extraById.has(r.id) ? 2 : 3;
   };
-  const items = raw.map((r) => {
-    const start = normalizeTime(r.start);
-    const end = normalizeTime(r.end);
-    return {
-      id: String(r.id || ''),
-      date: normalizeDate(r.date),
-      s: start ? D.timeToMin(start) : null,
-      e: end ? D.timeToMin(end) : null,
-    };
-  }).sort((a, b) => prio(a) - prio(b) || String(a.date).localeCompare(String(b.date)) || a.s - b.s);
+  const items = raw.map((r) => ({ id: String(r.id || ''), ...readTime(r) })).sort((a, b) => prio(a) - prio(b) || String(a.date).localeCompare(String(b.date)) || a.s - b.s);
 
   const used = new Set();
   const sessions = [];
   const taskMinutes = new Map();
   let extrasCount = 0;
   let droppedOther = 0; // неправильные доп. блоки и задания (их приложение не дописывает)
+  const rejected = [];  // занятия по пожеланиям, которые не прошли проверку, — с причиной
 
+  // Занятия по пожеланиям (зал, другое, дополнительная учёба)
+  const placeActivities = () => {
+    let count = 0;
+    for (const a of result.activities || []) {
+      if (!hasWishes) break;
+      const t = readTime(a);
+      const category = ACTIVITY_CATEGORY[a.category] ? a.category : 'other';
+      const subjectId = category === 'study' ? planSubjectByName(a.subject || a.title) : null;
+      const title = String((subjectId && subjectName(subjectId)) || a.title || a.subject || 'Занятие').trim().slice(0, 100);
+      const when = t.date && t.s != null && t.e != null ? timeRange(t.date, t.s, t.e) : 'время не указано';
+      const reject = (why) => rejected.push(`\u2068${title}\u2069 — ${when}: ${why}`);
+      if (count >= MAX_ACTIVITIES) { reject(`больше ${MAX_ACTIVITIES} занятий за неделю не добавляется`); continue; }
+      const len = t.e - t.s;
+      if (t.s != null && t.e != null && (len < 15 || len > 240)) { reject('длительность должна быть от 15 минут до 4 часов'); continue; }
+      if (!place.fits(t.date, t.s, t.e)) { reject(place.whyNot(t.date, t.s, t.e) || 'нарушает ограничения'); continue; }
+      place.add(t.date, t.s, t.e);
+      count++;
+      sessions.push(makeSuggestion({
+        kind: 'activity', categoryId: ACTIVITY_CATEGORY[category], subjectId, title, reason: 'По вашему пожеланию',
+      }, t.date, t.s, t.e));
+    }
+  };
+
+  let activitiesDone = false;
   for (const r of items) {
+    if (!activitiesDone && prio(r) >= 2) { placeActivities(); activitiesDone = true; }
     if (!r.date || r.s == null) { droppedOther++; continue; }
     const b = blockById.get(r.id);
     if (b) {
       const e = r.s + b.minutes; // длительность всегда из настроек
-      if (used.has(b.id) || !b.allowedDates.includes(r.date) || !place.fits(r.date, r.s, e)) continue;
+      if (skipped.has(b.id) || used.has(b.id) || !b.allowedDates.includes(r.date) || !place.fits(r.date, r.s, e)) continue;
       place.add(r.date, r.s, e);
       used.add(b.id);
       sessions.push(makeSuggestion({ ...b, title: subjectName(b.subjectId) }, r.date, r.s, e));
@@ -428,11 +648,13 @@ function buildPlan(raw, days, blocks, extras, tasks) {
     sessions.push(makeSuggestion({ kind: 'task', taskId: t.id, title: taskTitle(t) }, r.date, r.s, r.e));
   }
 
+  if (!activitiesDone) placeActivities();
+
   // Блоки, которые AI пропустил или поставил неправильно, приложение ставит само
   let filledByApp = 0;
   const unplaced = [];
   const satDates = () => new Set(sessions.filter((s) => s.kind === 'sat').map((s) => s.date));
-  for (const b of blocks.filter((x) => !used.has(x.id))) {
+  for (const b of blocks.filter((x) => !used.has(x.id) && !skipped.has(x.id))) {
     let dates = b.allowedDates;
     if (b.kind === 'sat') {
       const taken = satDates();
@@ -448,16 +670,21 @@ function buildPlan(raw, days, blocks, extras, tasks) {
   }
 
   sessions.sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
-  return { sessions, filledByApp, droppedOther, unplaced };
+  const unmet = hasWishes ? (result.unmetWishes || [])
+    .map((u) => [String(u.wish || '').trim(), String(u.reason || '').trim()].filter(Boolean).join(' — '))
+    .filter(Boolean) : [];
+  const skippedList = [...skipped].map(([id, reason]) => ({ block: blockById.get(id), reason }));
+  return { sessions, filledByApp, droppedOther, unplaced, blockedApplied, skippedList, rejected, unmet };
 }
 
-function planSummary(plan, impossible, prefs, bounds, tasks, lastISO) {
-  const { sessions, filledByApp, droppedOther, unplaced } = plan;
+function planSummary(plan, impossible, prefs, bounds, tasks, lastISO, hasWishes) {
+  const { sessions, filledByApp, droppedOther, unplaced, blockedApplied, skippedList, rejected, unmet } = plan;
   const lines = [];
   if (sessions.length) {
     const counts = new Map();
     for (const s of sessions) {
-      const name = s.kind === 'task' ? 'Задания' : s.kind === 'extra' ? `${s.title} (экзамен)` : s.title;
+      const name = s.kind === 'task' ? 'Задания' : s.kind === 'extra' ? `${s.title} (экзамен)`
+        : s.kind === 'activity' && s.categoryId === 'homework' ? `${s.title} (доп.)` : s.title;
       counts.set(name, (counts.get(name) || 0) + 1);
     }
     lines.push(`Предложено блоков: ${sessions.length} — ${[...counts].map(([n, c]) => `${n} ×${c}`).join(', ')}. `
@@ -491,6 +718,22 @@ function planSummary(plan, impossible, prefs, bounds, tasks, lastISO) {
   if (short.length) {
     lines.push('Заданиям не хватило времени: ' + short.map((x) => `«${x.t.subject}» (ещё ${formatDuration(x.left)})`).join(', ') + '.');
   }
+
+  // Пожелания: что учтено и что не получилось
+  if (hasWishes) {
+    const wl = [];
+    for (const b of blockedApplied) wl.push(`• Не планировать: ${timeRange(b.date, b.s, b.e)}${b.reason ? ` (${b.reason})` : ''}.`);
+    for (const { block: b, reason } of skippedList) {
+      const what = b.kind === 'sat' ? 'SAT' : `${subjectName(b.subjectId)} (после пары ${dayLabel(b.afterLesson)})`;
+      wl.push(`• Пропущено по пожеланию: ${what}${reason ? ` — ${reason}` : ''}.`);
+    }
+    const bad = [...rejected.map((r) => `• ${r}`), ...unmet.map((u) => `• ${u}`)];
+    if (wl.length) lines.push('Учтено из пожеланий:\n' + wl.join('\n'));
+    if (bad.length) lines.push('⚠️ Не получилось выполнить:\n' + bad.join('\n'));
+    else if (!wl.length && !sessions.some((s) => s.kind === 'activity')) {
+      lines.push('Пожелания переданы AI, но он ничего не изменил из-за них. Попробуйте написать конкретнее: день, время, длительность.');
+    }
+  }
   return lines.join('\n');
 }
 
@@ -518,7 +761,7 @@ async function acceptSuggestion(s, date = s.date, start = s.start, end = s.end) 
     date,
     start,
     end,
-    categoryId: 'homework',
+    categoryId: s.categoryId || 'homework',
     note: task ? `Дедлайн: ${D.formatDate(D.fromISO(task.deadline))}` : '',
     planSubject: s.subjectId || null, // предмет плана (алгебра, SAT…)
     planBlock: s.planBlock || null,   // блок после какой пары — чтобы не предлагать его снова
@@ -656,8 +899,23 @@ export async function initPlan(context) {
   $('#plan-prefs').addEventListener('click', async () => {
     $('#tasks-dialog').close();
     await ctx.openSettings();
-    $('#pp-durations').closest('section').scrollIntoView({ block: 'start' });
+    $('#pp-wishes').scrollIntoView({ block: 'center' });
   });
+
+  $('#plan-week').addEventListener('change', loadWeekWishes);
+  $('#plan-wishes').addEventListener('input', saveWeekWishes);
+  $('#plan-wishes-clear').addEventListener('click', () => { $('#plan-wishes').value = ''; saveWeekWishes(); });
+  $('#plan-tpl-edit').addEventListener('click', openTemplates);
+  $('#tpl-add').addEventListener('click', () => {
+    const card = templateCard();
+    $('#tpl-list').append(card);
+    $('.tpl-label', card).focus();
+  });
+  $('#tpl-reset').addEventListener('click', () => {
+    $('#tpl-list').replaceChildren(...DEFAULT_TEMPLATES.map(templateCard));
+  });
+  $('#tpl-cancel').addEventListener('click', () => $('#tpl-dialog').close());
+  $('#tpl-save').addEventListener('click', saveTemplates);
 
   $('#plan-list-close').addEventListener('click', () => $('#plan-list-dialog').close());
   $('#plan-banner-open').addEventListener('click', () => openSuggestionList());

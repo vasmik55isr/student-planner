@@ -234,7 +234,7 @@ function render() {
 function renderEvent(it, iso) {
   const { ev } = it;
   const sugg = !!ev.isSuggestion;   // предложение AI, ещё не принятое
-  const cat = categoryOf(sugg ? 'homework' : ev.categoryId);
+  const cat = categoryOf(sugg ? (ev.categoryId || 'homework') : ev.categoryId);
   const el = document.createElement('button');
   el.className = sugg ? 'ev ev-suggest' : 'ev';
   const height = Math.max((it.e - it.s) / 60 * HOUR_H - 2, 18);
@@ -597,8 +597,49 @@ async function init() {
 }
 
 // Офлайн-работа: регистрируем service worker (только на настоящем сайте, не при открытии файла)
+// и следим за новыми версиями: когда новая версия скачана, показываем полосу «Обновить».
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  navigator.serviceWorker.register('sw.js').catch((err) => console.warn('Service worker:', err));
+  setupUpdates().catch((err) => console.warn('Service worker:', err));
+}
+
+async function setupUpdates() {
+  const hadController = !!navigator.serviceWorker.controller; // false — самая первая установка
+  const reg = await navigator.serviceWorker.register('sw.js');
+  const banner = document.getElementById('update-banner');
+  const showIfWaiting = () => { if (reg.waiting && navigator.serviceWorker.controller) banner.hidden = false; };
+
+  showIfWaiting();
+  reg.addEventListener('updatefound', () => {
+    const sw = reg.installing;
+    sw?.addEventListener('statechange', () => { if (sw.state === 'installed') showIfWaiting(); });
+  });
+
+  let userAsked = false;
+  document.getElementById('update-btn').addEventListener('click', () => {
+    userAsked = true;
+    const btn = document.getElementById('update-btn');
+    btn.disabled = true;
+    btn.textContent = 'Обновляю…';
+    if (reg.waiting) reg.waiting.postMessage('skipWaiting');
+    else location.reload();
+  });
+
+  // Новая версия включилась — перезагрузить страницу один раз
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (reloading || (!hadController && !userAsked)) return;
+    reloading = true;
+    location.reload();
+  });
+
+  // На iPhone приложение с экрана Домой часто не перезапускается, а просто
+  // возвращается из фона — поэтому проверяем обновления и при возвращении (не чаще раза в минуту).
+  let lastCheck = Date.now();
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || Date.now() - lastCheck < 60 * 1000) return;
+    lastCheck = Date.now();
+    reg.update().catch(() => {});
+  });
 }
 
 init().catch((err) => {

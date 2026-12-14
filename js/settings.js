@@ -68,6 +68,7 @@ async function renderPlanPrefs() {
   const sat = $('#pp-sat');
   sat.replaceChildren(...[...Array(15)].map((_, i) => new Option(String(i))));
   sat.value = String(prefs.satPerWeek);
+  $('#pp-wishes').value = prefs.permanentWishes || '';
 
   // Длительность блока для каждого предмета
   $('#pp-durations').replaceChildren(...PLAN_SUBJECTS.map((subj) => {
@@ -121,6 +122,13 @@ export function initSettings(state) {
   $('#pp-commute').addEventListener('change', () => updatePrefs((p) => { p.commute = Number($('#pp-commute').value); }));
   $('#pp-meal').addEventListener('change', () => updatePrefs((p) => { p.meal = Number($('#pp-meal').value); }));
   $('#pp-sat').addEventListener('change', () => updatePrefs((p) => { p.satPerWeek = Number($('#pp-sat').value); }));
+  // Постоянные пожелания сохраняются, когда пользователь перестал печатать
+  let wishTimer;
+  $('#pp-wishes').addEventListener('input', () => {
+    clearTimeout(wishTimer);
+    wishTimer = setTimeout(() => updatePrefs((p) => { p.permanentWishes = $('#pp-wishes').value.trim(); },
+      '✓ Постоянные пожелания сохранены'), 500);
+  });
 
   dayStart = makeTimePicker(DEFAULT_DAY.start);
   dayEnd = makeTimePicker(DEFAULT_DAY.end);

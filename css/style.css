@@ -357,3 +357,17 @@ input[type="date"] { width: 100%; }
   .cal-week .ev-time { font-size: 11px; }
   .col-head { font-size: 12px; }
 }
+
+/* Пожелания к AI-плану */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip {
+  border: 1px solid var(--line); background: #fff; border-radius: 999px;
+  padding: 6px 12px; font: inherit; font-size: 14px; color: inherit; cursor: pointer;
+}
+.chip:active { background: #eef2ff; }
+#plan-wishes, #pp-wishes, .tpl-card textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 16px; }
+.tpl-card { display: flex; flex-direction: column; gap: 6px; }
+.tpl-card input { font-size: 16px; }
+
+/* Новая версия приложения */
+.update-banner { background: #e8f0ff; }

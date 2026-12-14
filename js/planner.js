@@ -27,6 +27,7 @@ export const DEFAULT_PREFS = {
   commute: 60,      // дорога домой после последней пары
   meal: 45,         // еда после возвращения домой (обед в дни без пар)
   subjectMap: {},   // «название из расписания» → id предмета плана ('' — не для плана)
+  permanentWishes: '', // постоянные пожелания: учитываются в каждом плане
 };
 
 export async function getPlanPrefs() {
@@ -133,8 +134,11 @@ export function computeDays(opts) {
       date: iso,
       hasLessons: lessons.length > 0,
       earliest,
+      latest,
       lunch,
       windows,
+      events: events.map((e) => ({ s: D.timeToMin(e.start), e: D.timeToMin(e.end), title: e.title })),
+      blocked: [], // время, занятое по пожеланиям пользователя
       academic: academicOn(iso).map((a) => ({ type: a.type, title: a.title })),
     });
   }
@@ -220,6 +224,42 @@ export class Placement {
   }
 
   add(date, s, e) { this.placed.get(date).push({ s, e }); }
+
+  // Пожелание «в это время я занят»: убрать промежуток из свободных окон дня
+  block(date, s, e, reason) {
+    const day = this.days.get(date);
+    if (!day || e <= s) return false;
+    day.windows = day.windows.flatMap((w) => subtract(w.s, w.e, [{ s: s - GAP, e: e + GAP }]))
+      .map((w) => ({ s: ceilStep(w.s), e: floorStep(w.e) }))
+      .filter((w) => w.e - w.s >= MIN_WINDOW);
+    day.blocked.push({ s, e, reason });
+    return true;
+  }
+
+  // Понятное объяснение, почему блок нельзя поставить в это время (или '' — можно)
+  whyNot(date, s, e) {
+    const day = this.days.get(date);
+    const t = (m) => D.minToTime(m);
+    if (!day) return 'этот день уже прошёл или не входит в неделю плана';
+    if (s == null || e == null || e <= s) return 'непонятное время';
+    const ev = day.events.find((x) => x.s - GAP < e && s < x.e + GAP);
+    // \u2068…\u2069 — чтобы название на иврите не перемешивало порядок текста вокруг
+    if (ev) return `пересекается с «\u2068${ev.title}\u2069» (${t(ev.s)}–${t(ev.e)}) или без перерыва ${GAP} мин`;
+    const bl = day.blocked.find((x) => x.s - GAP < e && s < x.e + GAP);
+    if (bl) return `в это время вы заняты${bl.reason ? ` (${bl.reason})` : ''}`;
+    if (s < day.earliest) {
+      return day.hasLessons
+        ? `раньше ${t(day.earliest)}: в этот день до этого времени пары, дорога домой и еда`
+        : `раньше ${t(day.earliest)} — до начала дня`;
+    }
+    if (e > day.latest) return `заканчивается позже ${t(day.latest)} — время сна`;
+    if (day.lunch && day.lunch.s < e && s < day.lunch.e) return `пересекается с обедом (${t(day.lunch.s)}–${t(day.lunch.e)})`;
+    if (this.placed.get(date).some((p) => !(e + GAP <= p.s || p.e + GAP <= s))) {
+      return `пересекается с другим блоком плана или без перерыва ${GAP} мин`;
+    }
+    if (!day.windows.some((w) => s >= w.s && e <= w.e)) return 'не помещается в свободное окно';
+    return '';
+  }
 
   count(date) { return this.placed.get(date).length; }
 

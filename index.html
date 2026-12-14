@@ -41,6 +41,12 @@
     <button id="plan-banner-open" class="btn btn-primary">Посмотреть</button>
   </div>
 
+  <!-- Полоса «вышла новая версия приложения» -->
+  <div id="update-banner" class="plan-banner update-banner" hidden>
+    <span>Доступна новая версия</span>
+    <button id="update-btn" class="btn btn-primary">Обновить</button>
+  </div>
+
   <main id="calendar"></main>
 
   <button id="add-btn" class="fab" aria-label="Добавить событие">+</button>
@@ -247,8 +253,22 @@
         <p>Для AI-плана нужен ключ Gemini.</p>
         <button id="plan-open-settings" class="btn">Открыть настройки</button>
       </div>
+      <section class="plan-box">
+        <h3>Пожелания к плану на эту неделю</h3>
+        <p class="hint">Напишите обычным текстом, например: «в среду после 17:00 я занят»,
+          «найди время для зала 3 раза в неделю по 1,5 часа», «больше SAT на этой неделе».
+          Кнопки ниже вставляют готовый текст.</p>
+        <div id="plan-templates" class="chips"></div>
+        <textarea id="plan-wishes" dir="auto" rows="3" maxlength="1500"
+          placeholder="Например: в среду после 17:00 я занят"></textarea>
+        <div class="actions start">
+          <button id="plan-wishes-clear" class="btn">Очистить</button>
+          <button id="plan-tpl-edit" class="btn">✏️ Шаблоны…</button>
+        </div>
+        <p id="plan-perm" class="hint" dir="auto" hidden></p>
+      </section>
       <p id="plan-error" class="error" hidden></p>
-      <button id="plan-prefs" class="btn">Предметы и ограничения…</button>
+      <button id="plan-prefs" class="btn">Предметы, ограничения и постоянные пожелания…</button>
       <section class="plan-box">
         <h3>Дополнительные задания (по желанию)</h3>
         <p class="hint">Если есть отдельное задание с дедлайном — добавьте его, и AI поставит его
@@ -261,6 +281,24 @@
       <div class="actions sticky-actions">
         <button id="tasks-close" class="btn">Закрыть</button>
         <button id="plan-run" class="btn btn-primary">Предложить план</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Шаблоны пожеланий к плану -->
+  <dialog id="tpl-dialog">
+    <div class="sheet">
+      <h2>Шаблоны пожеланий</h2>
+      <p class="hint">Название — то, что написано на кнопке. Текст — то, что она вставляет в поле пожеланий.</p>
+      <div id="tpl-list" class="review-list"></div>
+      <div class="actions start">
+        <button id="tpl-add" class="btn">+ Добавить шаблон</button>
+        <button id="tpl-reset" class="btn">Вернуть стандартные</button>
+      </div>
+      <p id="tpl-error" class="error" hidden></p>
+      <div class="actions sticky-actions">
+        <button id="tpl-cancel" class="btn">Отмена</button>
+        <button id="tpl-save" class="btn btn-primary">Сохранить</button>
       </div>
     </div>
   </dialog>
@@ -367,6 +405,11 @@
         <p class="hint">Какой предмет из расписания пар какому предмету плана соответствует.
           Подобрано автоматически — можно исправить.</p>
         <div id="pp-map" class="pp-list"></div>
+        <h3>Постоянные пожелания</h3>
+        <p class="hint">Учитываются в КАЖДОМ плане. Например: «в пятницу после 14:00 не ставить учёбу».
+          Пожелания на конкретную неделю пишутся в окне AI-плана.</p>
+        <textarea id="pp-wishes" dir="auto" rows="3" maxlength="1500"
+          placeholder="Например: в пятницу после 14:00 не ставить учёбу"></textarea>
         <p id="pp-status" class="hint" hidden></p>
       </section>
       <section class="step">
