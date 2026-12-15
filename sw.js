@@ -6,12 +6,13 @@
 //   4. В приложении появляется полоса «Доступна новая версия — Обновить»; по кнопке страница
 //      перезагружается уже с новой версией.
 // ПОЭТОМУ ПРИ ЛЮБОМ ИЗМЕНЕНИИ ПРИЛОЖЕНИЯ НУЖНО УВЕЛИЧИТЬ НОМЕР В CACHE — иначе обновление не придёт.
-const CACHE = 'planner-v4';
+const CACHE = 'planner-v5';
 const FILES = [
   './',
   'index.html',
   'manifest.json',
   'css/style.css',
+  'js/aiwait.js',
   'js/app.js',
   'js/backup.js',
   'js/dates.js',

@@ -158,7 +158,7 @@
           <p>Для распознавания нужен ключ Gemini.</p>
           <button id="sched-open-settings" class="btn">Открыть настройки</button>
         </div>
-        <p id="sched-error" class="error" hidden></p>
+        <div id="sched-error" class="error" hidden></div>
         <div class="actions">
           <button id="sched-cancel" class="btn">Отмена</button>
           <button id="sched-recognize" class="btn btn-primary">Распознать</button>
@@ -200,7 +200,7 @@
           <p>Для распознавания нужен ключ Gemini.</p>
           <button id="acad-open-settings" class="btn">Открыть настройки</button>
         </div>
-        <p id="acad-error" class="error" hidden></p>
+        <div id="acad-error" class="error" hidden></div>
         <div class="actions">
           <button id="acad-cancel" class="btn">Отмена</button>
           <button id="acad-recognize" class="btn btn-primary">Распознать</button>
@@ -267,7 +267,7 @@
         </div>
         <p id="plan-perm" class="hint" dir="auto" hidden></p>
       </section>
-      <p id="plan-error" class="error" hidden></p>
+      <div id="plan-error" class="error" hidden></div>
       <button id="plan-prefs" class="btn">Предметы, ограничения и постоянные пожелания…</button>
       <section class="plan-box">
         <h3>Дополнительные задания (по желанию)</h3>
@@ -503,6 +503,20 @@
         <button type="button" id="confirm-cancel" class="btn">Отмена</button>
         <button type="button" id="confirm-ok" class="btn btn-primary">ОК</button>
       </div>
+    </div>
+  </dialog>
+
+  <!-- Ожидание ответа AI -->
+  <dialog id="ai-wait" class="ai-wait">
+    <div class="sheet">
+      <div class="ai-spinner" aria-hidden="true"></div>
+      <p id="ai-stage" class="ai-stage" aria-live="polite"></p>
+      <p id="ai-retry" class="ai-retry" hidden></p>
+      <div id="ai-bar" class="ai-bar"><div id="ai-bar-fill" class="ai-bar-fill"></div></div>
+      <p class="ai-times"><span id="ai-elapsed"></span> · <span id="ai-usual"></span></p>
+      <p id="ai-slow" class="ai-slow" hidden>Дольше обычного, Google может быть перегружен…</p>
+      <p class="hint">Не сворачивайте приложение, пока AI отвечает.</p>
+      <button type="button" id="ai-cancel" class="btn">Отменить</button>
     </div>
   </dialog>
 

@@ -4,7 +4,8 @@
 import * as db from './db.js';
 import * as D from './dates.js';
 import { $, el, makeBtn, labeled, newId, makeTimePicker, normalizeTime, normalizeDate, showMsg } from './ui.js';
-import { generateJSON, getApiKey } from './gemini.js';
+import { getApiKey } from './gemini.js';
+import { runAI, showAIError } from './aiwait.js';
 import { getDayBounds } from './settings.js';
 import { ask, confirmDanger } from './dialogs.js';
 import {
@@ -493,27 +494,31 @@ async function runPlan() {
 
   const btn = $('#plan-run');
   btn.disabled = true;
-  btn.textContent = 'AI думает… (до минуты)';
+  btn.textContent = 'AI думает…';
   try {
-    const result = await generateJSON([{ text: planPrompt(data, nowText, wishes, bounds) }], PLAN_SCHEMA);
-    const plan = buildPlan(result, days, blocks, extras, tasks, hasWishes);
+    const plan = await runAI('plan', async (ai) => {
+      const result = await ai.generate([{ text: planPrompt(data, nowText, wishes, bounds) }], PLAN_SCHEMA, { maxTokens: 6144 });
+      ai.stage('Проверяю ответ…');
+      const built = buildPlan(result, days, blocks, extras, tasks, hasWishes);
 
-    // Старые непринятые предложения на эту неделю заменяем новыми
-    const old = ctx.state.suggestions.filter((s) => s.date >= weekISO && s.date <= weekEndISO);
-    for (const s of old) await db.remove('suggestions', s.id);
-    const oldIds = new Set(old.map((s) => s.id));
-    ctx.state.suggestions = ctx.state.suggestions.filter((s) => !oldIds.has(s.id));
-    for (const s of plan.sessions) {
-      await db.put('suggestions', s);
-      ctx.state.suggestions.push(s);
-    }
+      // Старые непринятые предложения на эту неделю заменяем новыми
+      const old = ctx.state.suggestions.filter((s) => s.date >= weekISO && s.date <= weekEndISO);
+      for (const s of old) await db.remove('suggestions', s.id);
+      const oldIds = new Set(old.map((s) => s.id));
+      ctx.state.suggestions = ctx.state.suggestions.filter((s) => !oldIds.has(s.id));
+      for (const s of built.sessions) {
+        await db.put('suggestions', s);
+        ctx.state.suggestions.push(s);
+      }
+      return built;
+    });
 
     $('#tasks-dialog').close();
     ctx.showWeek(weekStart);
     openSuggestionList(planSummary(plan, impossible, prefs, bounds, tasks, lastISO, hasWishes));
   } catch (err) {
     console.error(err);
-    planError(err.message || 'Что-то пошло не так.');
+    showAIError($('#plan-error'), err);
   } finally {
     btn.disabled = false;
     btn.textContent = 'Предложить план';

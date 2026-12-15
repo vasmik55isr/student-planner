@@ -371,3 +371,36 @@ input[type="date"] { width: 100%; }
 
 /* Новая версия приложения */
 .update-banner { background: #e8f0ff; }
+
+/* ---------- Ожидание ответа AI ---------- */
+
+.ai-wait { width: min(360px, calc(100vw - 48px)); }
+.ai-wait .sheet { align-items: center; text-align: center; gap: 10px; padding: 24px 20px 18px; }
+.ai-spinner {
+  width: 44px; height: 44px; border-radius: 50%;
+  border: 4px solid var(--line); border-top-color: var(--accent);
+  animation: ai-spin .9s linear infinite;
+}
+@keyframes ai-spin { to { transform: rotate(360deg); } }
+.ai-stage { margin: 0; font-size: 16px; font-weight: 600; min-height: 1.3em; }
+.ai-retry { margin: 0; font-size: 14px; color: #b26a00; }
+.ai-bar { width: 100%; height: 8px; border-radius: 4px; background: var(--bg); overflow: hidden; }
+.ai-bar-fill { height: 100%; width: 0; background: var(--accent); border-radius: 4px; transition: width .25s linear; }
+/* Дольше обычного: вместо «застывших 100%» — бегущие полоски */
+.ai-bar.over .ai-bar-fill {
+  background: repeating-linear-gradient(-45deg, var(--accent) 0 10px, #8fa9ff 10px 20px);
+  background-size: 28px 100%;
+  animation: ai-stripes .8s linear infinite;
+}
+@keyframes ai-stripes { to { background-position: 28px 0; } }
+.ai-times { margin: 0; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ai-slow { margin: 0; font-size: 13px; color: #b26a00; }
+.ai-wait #ai-cancel { width: 100%; margin-top: 4px; }
+
+/* Ошибка AI с кнопкой «Подробности» */
+.link-btn { border: 0; background: none; padding: 0; color: var(--accent); font-size: 14px; text-decoration: underline; }
+.err-details {
+  margin: 8px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--bg);
+  color: var(--text); font-size: 12px; white-space: pre-wrap; word-break: break-word;
+  user-select: text; -webkit-user-select: text; max-height: 240px; overflow: auto;
+}

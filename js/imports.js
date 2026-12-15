@@ -2,7 +2,8 @@
 import * as db from './db.js';
 import * as D from './dates.js';
 import { $, el, makeBtn, labeled, newId, makeTimePicker, normalizeTime, normalizeDate, showMsg } from './ui.js';
-import { generateJSON, fileToPart, getApiKey } from './gemini.js';
+import { fileToPart, getApiKey } from './gemini.js';
+import { runAI, showAIError } from './aiwait.js';
 import { confirmDanger } from './dialogs.js';
 
 // Типы событий академического календаря и их цвета
@@ -170,9 +171,13 @@ async function recognizeSchedule() {
   if (!file) return showMsg(errBox, 'Выберите скриншот расписания.');
   showMsg(errBox, '');
   const btn = $('#sched-recognize');
-  setBusy(btn, true, 'Распознаю… (до минуты)');
+  setBusy(btn, true, 'Распознаю…');
   try {
-    const result = await generateJSON([{ text: SCHEDULE_PROMPT }, await fileToPart(file)], SCHEDULE_SCHEMA);
+    const result = await runAI('schedule', async (ai) => {
+      ai.stage('Готовлю картинку…');
+      const part = await fileToPart(file);
+      return ai.generate([{ text: SCHEDULE_PROMPT }, part], SCHEDULE_SCHEMA, { maxTokens: 4096 });
+    });
     const lessons = (result.lessons || [])
       .map((l) => ({
         day: Number.isInteger(l.day) && l.day >= 0 && l.day <= 6 ? l.day : 0,
@@ -195,7 +200,7 @@ async function recognizeSchedule() {
     $('#sched-step2').hidden = false;
   } catch (err) {
     console.error(err);
-    showMsg(errBox, err.message || 'Что-то пошло не так.');
+    showAIError(errBox, err);
   } finally {
     setBusy(btn, false);
   }
@@ -390,9 +395,13 @@ async function recognizeAcademic() {
   if (!file) return showMsg(errBox, 'Выберите скриншот или PDF.');
   showMsg(errBox, '');
   const btn = $('#acad-recognize');
-  setBusy(btn, true, 'Распознаю… (до минуты)');
+  setBusy(btn, true, 'Распознаю…');
   try {
-    const result = await generateJSON([{ text: academicPrompt() }, await fileToPart(file)], ACADEMIC_SCHEMA);
+    const result = await runAI('academic', async (ai) => {
+      ai.stage(file.type === 'application/pdf' ? 'Готовлю файл…' : 'Готовлю картинку…');
+      const part = await fileToPart(file);
+      return ai.generate([{ text: academicPrompt() }, part], ACADEMIC_SCHEMA, { maxTokens: 8192 });
+    });
     const items = (result.items || [])
       .map((it) => {
         const startDate = normalizeDate(it.startDate) || '';
@@ -417,7 +426,7 @@ async function recognizeAcademic() {
     $('#acad-step2').hidden = false;
   } catch (err) {
     console.error(err);
-    showMsg(errBox, err.message || 'Что-то пошло не так.');
+    showAIError(errBox, err);
   } finally {
     setBusy(btn, false);
   }
