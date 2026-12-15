@@ -404,3 +404,5 @@ input[type="date"] { width: 100%; }
   color: var(--text); font-size: 12px; white-space: pre-wrap; word-break: break-word;
   user-select: text; -webkit-user-select: text; max-height: 240px; overflow: auto;
 }
+.ai-usage { margin: 0; font-size: 13px; color: var(--muted); }
+.ai-usage.warn { color: #b26a00; font-weight: 600; }

@@ -2,7 +2,7 @@
 import * as db from './db.js';
 import * as D from './dates.js';
 import { $, el, showMsg, makeTimePicker } from './ui.js';
-import { testKey } from './gemini.js';
+import { testKey, usageToday } from './gemini.js';
 import { confirmDanger } from './dialogs.js';
 import { initBackup, resetBackupStatus } from './backup.js';
 import {
@@ -100,6 +100,20 @@ async function renderPlanPrefs() {
   }));
 }
 
+// Счётчик запросов к Gemini за сегодня (считаются запросы с этого устройства)
+async function renderUsage() {
+  const u = await usageToday();
+  const left = Math.max(0, u.limit - u.main);
+  const box = $('#ai-usage');
+  let text = `Запросов к Gemini за сегодня: ${u.main} из ${u.limit}. Сброс в ${u.reset}.`;
+  if (u.lite) text += ` Запасная (облегчённая) модель: ${u.lite} — у неё свой лимит.`;
+  if (left === 0) text += ' ⚠️ Дневной лимит, скорее всего, исчерпан.';
+  else if (left < 5) text += ` ⚠️ Осталось меньше 5 запросов (${left}).`;
+  text += ' Считаются только запросы с этого устройства.';
+  box.textContent = text;
+  box.classList.toggle('warn', left < 5);
+}
+
 export async function openSettings() {
   const key = await db.getSetting('geminiKey');
   $('#key-input').value = key || '';
@@ -108,6 +122,7 @@ export async function openSettings() {
   $('#key-delete').hidden = !key;
   showMsg($('#key-status'), key ? 'Ключ сохранён на этом устройстве.' : 'Ключ ещё не добавлен.');
   $('#key-status').className = 'hint';
+  await renderUsage();
   const day = await getDayBounds();
   dayStart.setValue(day.start);
   dayEnd.setValue(day.end);
@@ -165,6 +180,8 @@ export function initSettings(state) {
     if (!(await confirmDanger('Удалить ключ Gemini с этого устройства?'))) return;
     await db.removeSetting('geminiKey');
     await db.removeSetting('geminiModel');
+    await db.removeSetting('geminiLiteModel');
+    await db.removeSetting('geminiSafe');
     $('#key-input').value = '';
     $('#key-delete').hidden = true;
     $('#key-status').className = 'hint';

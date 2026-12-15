@@ -176,7 +176,7 @@ async function recognizeSchedule() {
     const result = await runAI('schedule', async (ai) => {
       ai.stage('Готовлю картинку…');
       const part = await fileToPart(file);
-      return ai.generate([{ text: SCHEDULE_PROMPT }, part], SCHEDULE_SCHEMA, { maxTokens: 4096 });
+      return ai.generate([{ text: SCHEDULE_PROMPT }, part], SCHEDULE_SCHEMA, { maxTokens: 8192 });
     });
     const lessons = (result.lessons || [])
       .map((l) => ({
@@ -400,7 +400,7 @@ async function recognizeAcademic() {
     const result = await runAI('academic', async (ai) => {
       ai.stage(file.type === 'application/pdf' ? 'Готовлю файл…' : 'Готовлю картинку…');
       const part = await fileToPart(file);
-      return ai.generate([{ text: academicPrompt() }, part], ACADEMIC_SCHEMA, { maxTokens: 8192 });
+      return ai.generate([{ text: academicPrompt() }, part], ACADEMIC_SCHEMA, { maxTokens: 12288 });
     });
     const items = (result.items || [])
       .map((it) => {

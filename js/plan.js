@@ -497,7 +497,7 @@ async function runPlan() {
   btn.textContent = 'AI думает…';
   try {
     const plan = await runAI('plan', async (ai) => {
-      const result = await ai.generate([{ text: planPrompt(data, nowText, wishes, bounds) }], PLAN_SCHEMA, { maxTokens: 6144 });
+      const result = await ai.generate([{ text: planPrompt(data, nowText, wishes, bounds) }], PLAN_SCHEMA, { maxTokens: 8192 });
       ai.stage('Проверяю ответ…');
       const built = buildPlan(result, days, blocks, extras, tasks, hasWishes);
 

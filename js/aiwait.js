@@ -77,6 +77,10 @@ export async function runAI(kind, job) {
       attemptStart = Date.now() + s.waitMs;
       return;
     }
+    if (s.phase === 'fallback') {
+      setRetry('Основная модель перегружена — пробую запасную (облегчённую)…');
+      return;
+    }
     if (s.phase === 'sending') attemptStart = Date.now();
     if (s.phase === 'checking') return setStage('Проверяю ответ…');
     setStage(texts[s.phase] || '');
