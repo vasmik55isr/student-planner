@@ -28,6 +28,7 @@ export const DEFAULT_PREFS = {
   meal: 45,         // еда после возвращения домой (обед в дни без пар)
   subjectMap: {},   // «название из расписания» → id предмета плана ('' — не для плана)
   permanentWishes: '', // постоянные пожелания: учитываются в каждом плане
+  englishGroup: '',    // моя группа по английскому (например «מתקדמים ב»): при импорте остальные группы убираются
 };
 
 export async function getPlanPrefs() {
@@ -59,6 +60,46 @@ export function guessSubject(title) {
 export function subjectForTitle(title, prefs) {
   if (Object.prototype.hasOwnProperty.call(prefs.subjectMap, title)) return prefs.subjectMap[title];
   return guessSubject(title);
+}
+
+// ---------- Моя группа по английскому ----------
+
+// Слова текста без огласовок и знаков ׳ ״ ' " — для сравнения «מתקדמים ב׳» и «מתקדמים ב»
+export function words(text) {
+  return String(text || '').toLowerCase()
+    .replace(/[\u0591-\u05C7]/g, '')
+    .replace(/[\u05F3\u05F4'"`]/g, '')
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+}
+
+// Подходит ли пара к группе: все слова настройки есть в предмете/группе/преподавателе/аудитории
+export function matchesGroup(lesson, group) {
+  const need = words(group);
+  if (!need.length) return true;
+  const have = new Set(words([lesson.subject, lesson.group, lesson.teacher, lesson.room].join(' ')));
+  return need.every((w) => have.has(w));
+}
+
+// Оставить из пар английского только мою группу.
+// Возвращает { lessons, removed, notFound }: если ни одна группа не подошла — ничего не убираем.
+export function filterEnglishGroup(lessons, prefs) {
+  const group = (prefs.englishGroup || '').trim();
+  const isEnglish = (l) => subjectForTitle(l.subject, prefs) === 'english' || guessSubject(l.group) === 'english';
+  const english = lessons.filter(isEnglish);
+  if (!group || !english.length) return { lessons, removed: 0, notFound: false };
+  const mine = english.filter((l) => matchesGroup(l, group));
+  if (!mine.length) return { lessons, removed: 0, notFound: true };
+  // Несколько подходящих групп в одно и то же время (одинаковый уровень у разных преподавателей) —
+  // одна пара, аудитории через « / »
+  const merged = [];
+  for (const l of mine) {
+    const same = merged.find((m) => m.day === l.day && m.start === l.start && m.end === l.end);
+    if (!same) { merged.push({ ...l }); continue; }
+    if (l.room && !same.room.split(' / ').includes(l.room)) same.room = same.room ? `${same.room} / ${l.room}` : l.room;
+  }
+  const rest = lessons.filter((l) => !isEnglish(l));
+  return { lessons: [...rest, ...merged], removed: english.length - merged.length, notFound: false };
 }
 
 // Все разные названия предметов из загруженных расписаний
@@ -244,7 +285,7 @@ export class Placement {
     if (s == null || e == null || e <= s) return 'непонятное время';
     const ev = day.events.find((x) => x.s - GAP < e && s < x.e + GAP);
     // \u2068…\u2069 — чтобы название на иврите не перемешивало порядок текста вокруг
-    if (ev) return `пересекается с «\u2068${ev.title}\u2069» (${t(ev.s)}–${t(ev.e)}) или без перерыва ${GAP} мин`;
+    if (ev) return `пересекается с «\u2068${ev.title}\u2069» (${D.timeRange(t(ev.s), t(ev.e))}) или без перерыва ${GAP} мин`;
     const bl = day.blocked.find((x) => x.s - GAP < e && s < x.e + GAP);
     if (bl) return `в это время вы заняты${bl.reason ? ` (${bl.reason})` : ''}`;
     if (s < day.earliest) {
@@ -253,7 +294,7 @@ export class Placement {
         : `раньше ${t(day.earliest)} — до начала дня`;
     }
     if (e > day.latest) return `заканчивается позже ${t(day.latest)} — время сна`;
-    if (day.lunch && day.lunch.s < e && s < day.lunch.e) return `пересекается с обедом (${t(day.lunch.s)}–${t(day.lunch.e)})`;
+    if (day.lunch && day.lunch.s < e && s < day.lunch.e) return `пересекается с обедом (${D.timeRange(t(day.lunch.s), t(day.lunch.e))})`;
     if (this.placed.get(date).some((p) => !(e + GAP <= p.s || p.e + GAP <= s))) {
       return `пересекается с другим блоком плана или без перерыва ${GAP} мин`;
     }

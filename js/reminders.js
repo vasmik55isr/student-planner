@@ -155,7 +155,7 @@ async function prepare() {
   renderSummary({ items, fresh, changed, same, removed, all });
 }
 
-const when = (v) => `${D.DAY_SHORT[D.fromISO(v.date).getDay()]} ${D.formatShort(D.fromISO(v.date))}, ${v.start}–${v.end}`;
+const when = (v) => `${D.DAY_SHORT[D.fromISO(v.date).getDay()]} ${D.formatShort(D.fromISO(v.date))}, ${D.timeRange(v.start, v.end)}`;
 
 function renderSummary({ items, fresh, changed, same, removed, all }) {
   const box = $('#rem-summary');
@@ -249,7 +249,7 @@ async function exportNow() {
   const removed = pending.removed;
   await markExported();
   const removedText = removed.length
-    ? `\nНе забудьте удалить в Календаре: ${removed.map((v) => `${v.title} (${when(v)})`).join('; ')}.`
+    ? `\nНе забудьте удалить в Календаре: ${removed.map((v) => `${D.isolate(v.title)} (${when(v)})`).join('; ')}.`
     : '';
   status((n
     ? `✓ Готово: событий в файле — ${n}. ${isTouch() ? 'Нажмите «Добавить все» и выберите календарь «Планировщик».'

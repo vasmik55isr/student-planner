@@ -1,9 +1,9 @@
 // Связь с Google Gemini.
 // Ключ берётся из настроек на устройстве и отправляется только в Google (в заголовке, не в адресе).
 //
-// Запрос — обычный generateContent (как до 15.12, когда импорт работал):
-// без потока, без настроек размышлений и без ограничения длины ответа.
-// Потоковый режим и эти настройки 15.12 сломали распознавание, поэтому их больше нет.
+// Запрос — обычный generateContent (как до 15.12, когда импорт работал): без потока
+// и без ограничения длины ответа (maxOutputTokens). Размышления модели ограничиваются
+// параметром thinkingConfig.thinkingLevel (см. thinkingFor ниже).
 
 import * as db from './db.js';
 
@@ -252,7 +252,9 @@ async function request(key, body, { signal, onStatus = () => {}, kb = 0 } = {}) 
     const rec = { model, status: null, source: '', ms: 0, kb };
     attempts.push(rec);
     try {
-      await attempt(model, key, body, signal, onStatus, rec);
+      const b = typeof body === 'function' ? body(model) : body;
+      rec.thinking = b.generationConfig?.thinkingConfig || null;
+      await attempt(model, key, b, signal, onStatus, rec);
       return { rec, attempts, model, elapsedMs: Date.now() - started };
     } catch (err) {
       if (!(err instanceof GeminiError)) throw err;
@@ -274,20 +276,46 @@ async function request(key, body, { signal, onStatus = () => {}, kb = 0 } = {}) 
   }
 }
 
+// Насколько много модели «размышлять» перед ответом (меньше — быстрее).
+// По документации Gemini API (generationConfig.thinkingConfig.thinkingLevel):
+//   gemini-3.x-flash — уровни LOW, MEDIUM, HIGH (MINIMAL у gemini-3.8-flash НЕТ — даёт ошибку 400);
+//   у 3.8-flash по умолчанию MEDIUM. Модели 2.5 вместо уровня понимают только thinkingBudget (токены).
+// level: 'LOW' | 'MEDIUM' | 'HIGH'
+const BUDGET_2_5 = { LOW: 1024, MEDIUM: 4096, HIGH: 8192 };
+export function thinkingFor(model, level) {
+  if (!level) return null;
+  const v = modelVersion(model);
+  if (v && v < 3) return v >= 2.5 ? { thinkingBudget: BUDGET_2_5[level] } : null;
+  return { thinkingLevel: level };
+}
+
 const cleanJSON = (t) => t.trim().replace(/^```(?:json)?\s*|\s*```$/g, '');
 
 // Отправить запрос и получить ответ в виде JSON по заданной схеме.
-// Тело запроса — как до 15.12: contents + generationConfig { responseMimeType, responseSchema }.
-// options: { signal (отмена), onStatus({ phase, ... }) }
+// Тело запроса — как до 15.12: contents + generationConfig { responseMimeType, responseSchema },
+// плюс thinkingConfig, если задан уровень размышлений (БЕЗ maxOutputTokens: размышления считаются в его
+// лимит, и 15.12 из-за этого ответ оставался пустым).
+// options: { thinking ('LOW' | 'MEDIUM'), signal (отмена), onStatus({ phase, ... }) }
 // phase: sending → thinking; retry (повтор после 503); checking
-export async function generateJSON(parts, schema, { signal, onStatus = () => {} } = {}) {
+export async function generateJSON(parts, schema, { thinking, signal, onStatus = () => {} } = {}) {
   const key = await getApiKey();
   if (!key) throw new GeminiError('Сначала добавьте ключ Gemini в Настройках.', { kind: 'nokey' });
-  const body = {
-    contents: [{ role: 'user', parts }],
-    generationConfig: { responseMimeType: 'application/json', responseSchema: schema },
+  const makeBody = (model, withThinking = true) => {
+    const generationConfig = { responseMimeType: 'application/json', responseSchema: schema };
+    const t = withThinking ? thinkingFor(model, thinking) : null;
+    if (t) generationConfig.thinkingConfig = t;
+    return { contents: [{ role: 'user', parts }], generationConfig };
   };
-  const r = await request(key, body, { signal, onStatus, kb: inlineKB(parts) });
+  let r;
+  try {
+    r = await request(key, makeBody, { signal, onStatus, kb: inlineKB(parts) });
+  } catch (err) {
+    // Если новая модель не примет настройку размышлений (400 про thinking) — один запрос без неё
+    if (!(err instanceof GeminiError) || err.status !== 400 || !thinking || !/think/i.test(err.detail || '')) throw err;
+    console.warn('Gemini: thinkingConfig не принят, повтор без него', err.detail);
+    r = await request(key, (m) => makeBody(m, false), { signal, onStatus, kb: inlineKB(parts) });
+    r.attempts = [...err.attempts, ...r.attempts];
+  }
   onStatus({ phase: 'checking' });
   const { rec } = r;
   const done = { attempts: r.attempts, model: r.model, status: rec.status, elapsedMs: r.elapsedMs, lastAttemptMs: rec.ms };
@@ -353,6 +381,8 @@ export function errorDetails(err) {
   const lastA = att[att.length - 1];
   if (lastA) {
     lines.push(`Отправлено картинок/файлов: ${lastA.kb ? `${lastA.kb} КБ` : 'нет'}`);
+    const t = lastA.thinking;
+    lines.push(`Размышления: ${t ? Object.entries(t).map(([k, v]) => `${k} ${v}`).join(', ') : 'по умолчанию модели'}`);
     lines.push(`finishReason: ${lastA.finishReason || 'нет'}`);
     const u = lastA.usage;
     if (u) {

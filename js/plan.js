@@ -497,7 +497,8 @@ async function runPlan() {
   btn.textContent = 'AI думает…';
   try {
     const plan = await runAI('plan', async (ai) => {
-      const result = await ai.generate([{ text: planPrompt(data, nowText, wishes, bounds) }], PLAN_SCHEMA);
+      // План требует рассуждений — умеренный уровень (MEDIUM)
+      const result = await ai.generate([{ text: planPrompt(data, nowText, wishes, bounds) }], PLAN_SCHEMA, { thinking: 'MEDIUM' });
       ai.stage('Проверяю ответ…');
       const built = buildPlan(result, days, blocks, extras, tasks, hasWishes);
 
@@ -544,7 +545,7 @@ function makeSuggestion(fields, date, s, e) {
 }
 
 // Проверить ответ AI и дорасставить пропущенное. Ничего, что нарушает ограничения, не проходит.
-const timeRange = (date, s, e) => `${dayLabel(date)} ${D.minToTime(s)}–${D.minToTime(e)}`;
+const timeRange = (date, s, e) => `${dayLabel(date)} ${D.timeRange(D.minToTime(s), D.minToTime(e))}`;
 
 function readTime(r) {
   const start = normalizeTime(r.start);
@@ -754,7 +755,7 @@ async function removeSuggestion(s) {
 async function acceptSuggestion(s, date = s.date, start = s.start, end = s.end) {
   const conflict = ctx.eventsOn(date).find((e) => overlaps(e, { start, end }));
   if (conflict && !(await ask({
-    message: `Это время пересекается с «${conflict.title}» (${conflict.start}–${conflict.end}). Всё равно добавить?`,
+    message: `Это время пересекается с «${D.isolate(conflict.title)}» (${D.timeRange(conflict.start, conflict.end)}). Всё равно добавить?`,
     ok: 'Добавить',
   }))) {
     return false;
@@ -801,7 +802,7 @@ export function openSuggestion(s, editMode = false) {
 function suggestionInfo(s) {
   const task = s.taskId ? findTask(s.taskId) : null;
   return [
-    el('div', { class: 'sugg-title', dir: 'auto', textContent: `${s.title} — ${s.start}–${s.end}` }),
+    el('div', { class: 'sugg-title', textContent: `${D.isolate(s.title)} — ${D.timeRange(s.start, s.end)}` }),
     el('p', { class: 'sugg-when', textContent: `${D.DAY_LONG[D.fromISO(s.date).getDay()]}, ${D.formatDate(D.fromISO(s.date))}` }),
     s.reason ? el('p', { class: 'hint', dir: 'auto', textContent: `💡 ${s.reason}` }) : null,
     task ? el('p', { class: 'hint', textContent: `Дедлайн задания: ${dayLabel(task.deadline)}` }) : null,

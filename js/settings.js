@@ -69,6 +69,7 @@ async function renderPlanPrefs() {
   sat.replaceChildren(...[...Array(15)].map((_, i) => new Option(String(i))));
   sat.value = String(prefs.satPerWeek);
   $('#pp-wishes').value = prefs.permanentWishes || '';
+  $('#pp-english').value = prefs.englishGroup || '';
 
   // Длительность блока для каждого предмета
   $('#pp-durations').replaceChildren(...PLAN_SUBJECTS.map((subj) => {
@@ -144,6 +145,13 @@ export function initSettings(state) {
     clearTimeout(wishTimer);
     wishTimer = setTimeout(() => updatePrefs((p) => { p.permanentWishes = $('#pp-wishes').value.trim(); },
       '✓ Постоянные пожелания сохранены'), 500);
+  });
+
+  let engTimer;
+  $('#pp-english').addEventListener('input', () => {
+    clearTimeout(engTimer);
+    engTimer = setTimeout(() => updatePrefs((p) => { p.englishGroup = $('#pp-english').value.trim(); },
+      '✓ Группа по английскому сохранена'), 500);
   });
 
   dayStart = makeTimePicker(DEFAULT_DAY.start);

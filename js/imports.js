@@ -3,6 +3,7 @@ import * as db from './db.js';
 import * as D from './dates.js';
 import { $, el, makeBtn, labeled, newId, makeTimePicker, normalizeTime, normalizeDate, showMsg } from './ui.js';
 import { fileToPart, getApiKey } from './gemini.js';
+import { getPlanPrefs, filterEnglishGroup } from './planner.js';
 import { runAI, showAIError } from './aiwait.js';
 import { confirmDanger } from './dialogs.js';
 
@@ -69,6 +70,8 @@ const SCHEDULE_SCHEMA = {
           start: { type: 'STRING', description: 'HH:MM, 24-hour' },
           end: { type: 'STRING', description: 'HH:MM, 24-hour' },
           room: { type: 'STRING' },
+          group: { type: 'STRING', description: 'group / level label inside the cell, e.g. מתקדמים ב; empty if none' },
+          teacher: { type: 'STRING', description: 'teacher name if shown, otherwise empty' },
         },
         required: ['day', 'subject', 'start', 'end'],
       },
@@ -87,8 +90,13 @@ For each session return:
   If the cell shows the session type (for example הרצאה, תרגול, מעבדה), append it after " - ".
 - start, end: times in 24-hour format HH:MM.
 - room: room / building if shown, otherwise an empty string.
+- group: group or level label written in the cell (for example מתקדמים ב, מתקדמים א, בסיסית), otherwise "".
+- teacher: teacher name if shown, otherwise "".
 
 If one course has several sessions, return each session separately.
+If one cell contains SEVERAL parallel groups of the same course (stacked one under another, usually separated
+by dotted lines, e.g. several English groups), return EACH group as a separate session with its own
+group, teacher and room, and the time of the whole cell.
 Do not invent sessions that are not in the image. If there are no classes, return an empty list.`;
 
 let schedRows = [];
@@ -176,24 +184,37 @@ async function recognizeSchedule() {
     const result = await runAI('schedule', async (ai) => {
       ai.stage('Готовлю картинку…');
       const part = await fileToPart(file);
-      return ai.generate([{ text: SCHEDULE_PROMPT }, part], SCHEDULE_SCHEMA);
+      return ai.generate([{ text: SCHEDULE_PROMPT }, part], SCHEDULE_SCHEMA, { thinking: 'LOW' }); // таблицу просто переписать — размышления минимальные
     });
-    const lessons = (result.lessons || [])
-      .map((l) => ({
-        day: Number.isInteger(l.day) && l.day >= 0 && l.day <= 6 ? l.day : 0,
-        subject: String(l.subject || '').trim(),
-        start: normalizeTime(l.start) || '08:00',
-        end: normalizeTime(l.end) || '09:30',
-        room: String(l.room || '').trim(),
-      }))
-      .sort((a, b) => a.day - b.day || a.start.localeCompare(b.start));
+    const all = (result.lessons || [])
+      .map((l) => {
+        const subject = String(l.subject || '').trim();
+        const group = String(l.group || '').trim();
+        return {
+          day: Number.isInteger(l.day) && l.day >= 0 && l.day <= 6 ? l.day : 0,
+          // уровень группы — часть названия (если его там ещё нет): «אנגלית מתקדמים ב»
+          subject: group && !subject.includes(group) ? `${subject} ${group}` : subject,
+          group,
+          teacher: String(l.teacher || '').trim(),
+          start: normalizeTime(l.start) || '08:00',
+          end: normalizeTime(l.end) || '09:30',
+          room: String(l.room || '').trim(),
+        };
+      });
+    // Английский идёт несколькими группами — оставляем только мою (Настройки → «Моя группа по английскому»)
+    const prefs = await getPlanPrefs();
+    const eng = filterEnglishGroup(all, prefs);
+    const lessons = eng.lessons.sort((a, b) => a.day - b.day || a.start.localeCompare(b.start));
+    let engNote = '';
+    if (eng.removed) engNote = ` Английский: оставлена только ваша группа «\u2068${prefs.englishGroup}\u2069» (убрано групп: ${eng.removed}).`;
+    else if (eng.notFound) engNote = ` ⚠️ Группа по английскому «\u2068${prefs.englishGroup}\u2069» не найдена — показаны все группы, лишние удалите.`;
 
     schedRows = [];
     $('#sched-rows').innerHTML = '';
     lessons.forEach(addScheduleRow);
     showMsg($('#sched-error2'), '');
     $('#sched-found').textContent = lessons.length
-      ? `Найдено пар: ${lessons.length}. Проверьте их: исправьте ошибки, лишние удалите. Потом нажмите «Сохранить все» внизу.`
+      ? `Найдено пар: ${lessons.length}. Проверьте их: исправьте ошибки, лишние удалите. Потом нажмите «Сохранить все» внизу.${engNote}`
       : 'Gemini не нашёл пар на картинке. Можно добавить их вручную или выбрать другую картинку.';
     updateScheduleSave();
     $('#sched-step1').hidden = true;
@@ -400,7 +421,7 @@ async function recognizeAcademic() {
     const result = await runAI('academic', async (ai) => {
       ai.stage(file.type === 'application/pdf' ? 'Готовлю файл…' : 'Готовлю картинку…');
       const part = await fileToPart(file);
-      return ai.generate([{ text: academicPrompt() }, part], ACADEMIC_SCHEMA);
+      return ai.generate([{ text: academicPrompt() }, part], ACADEMIC_SCHEMA, { thinking: 'LOW' });
     });
     const items = (result.items || [])
       .map((it) => {

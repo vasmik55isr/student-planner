@@ -4,8 +4,9 @@ import * as db from './db.js';
 import { $, el } from './ui.js';
 import { generateJSON, errorDetails } from './gemini.js';
 
-const DEFAULT_ESTIMATE_SEC = 30; // оценка для самого первого запроса
-const KEEP_LAST = 5;             // сколько последних длительностей помним
+// Оценка «обычно около …», пока нет своих замеров (реальные времена на iPhone 20.12):
+const DEFAULT_ESTIMATE_SEC = { import: 120, plan: 160 };
+const KEEP_LAST = 5;             // сколько последних успешных запросов помним (для медианы)
 
 // Тексты этапов для каждого вида запроса
 const TEXTS = {
@@ -17,18 +18,40 @@ const TEXTS = {
 // Длительности запоминаются отдельно для импорта (расписание и календарь) и для плана
 const timeKey = (kind) => (kind === 'plan' ? 'plan' : 'import');
 
-async function estimateSec(kind) {
-  const all = (await db.getSetting('aiTimes')) || {};
-  const list = all[timeKey(kind)] || [];
-  if (!list.length) return DEFAULT_ESTIMATE_SEC;
-  return Math.max(3, Math.round(list.reduce((a, b) => a + b, 0) / list.length));
+// Медиана: одно случайно очень долгое или быстрое время не портит оценку
+function median(list) {
+  const v = [...list].sort((x, y) => x - y);
+  const m = Math.floor(v.length / 2);
+  return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
 }
 
+// Сохранённые длительности успешных запросов этого вида (секунды, последние 5)
+async function savedTimes(kind) {
+  const all = (await db.getSetting('aiTimes')) || {};
+  const list = all[timeKey(kind)];
+  return Array.isArray(list) ? list.filter((x) => Number.isFinite(x) && x > 0) : [];
+}
+
+export async function estimateSec(kind) {
+  const list = await savedTimes(kind);
+  if (!list.length) return DEFAULT_ESTIMATE_SEC[timeKey(kind)];
+  return Math.max(3, Math.round(median(list)));
+}
+
+// Запомнить длительность УСПЕШНОГО запроса (хранится в IndexedDB на устройстве)
 async function rememberTime(kind, sec) {
   const all = (await db.getSetting('aiTimes')) || {};
   const k = timeKey(kind);
-  all[k] = [...(all[k] || []), Math.round(sec)].slice(-KEEP_LAST);
+  all[k] = [...(await savedTimes(kind)), Math.round(sec)].slice(-KEEP_LAST);
   await db.setSetting('aiTimes', all);
+  navigator.storage?.persist?.().catch(() => {}); // попросить браузер не очищать данные приложения
+}
+
+// «обычно около 45 сек» / «обычно около 2 мин»
+export function usualText(sec) {
+  if (sec <= 60) return `обычно около ${sec} сек`;
+  const min = Math.round(sec / 30) / 2; // с точностью до полминуты
+  return `обычно около ${String(min).replace('.', ',')} мин`;
 }
 
 // Запустить работу с AI и показать окно ожидания.
@@ -48,7 +71,7 @@ export async function runAI(kind, job) {
   const setRetry = (text) => { retryText = text; $('#ai-retry').textContent = text; $('#ai-retry').hidden = !text; };
   setStage('Готовлю запрос…');
   setRetry('');
-  $('#ai-usual').textContent = `обычно около ${estimate} сек`;
+  $('#ai-usual').textContent = usualText(estimate);
   $('#ai-cancel').disabled = false;
   $('#ai-cancel').onclick = () => {
     ctrl.abort();
@@ -92,7 +115,8 @@ export async function runAI(kind, job) {
     stage: setStage,
     async generate(parts, schema, opts = {}) {
       const { data, info } = await generateJSON(parts, schema, { ...opts, signal: ctrl.signal, onStatus });
-      if (info.lastAttemptMs) await rememberTime(kind, info.lastAttemptMs / 1000);
+      // Время успешной попытки (без ожидания перед повтором). Ошибка записи не должна мешать результату.
+      if (info.lastAttemptMs) await rememberTime(kind, info.lastAttemptMs / 1000).catch((e) => console.warn(e));
       return data;
     },
   };

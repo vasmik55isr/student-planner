@@ -7,7 +7,9 @@ import { $, showMsg } from './ui.js';
 import { ask, confirmDanger } from './dialogs.js';
 
 const STORES = ['events', 'categories', 'academic', 'tasks', 'suggestions', 'settings'];
-const SECRET_SETTINGS = ['geminiKey', 'geminiModel', 'geminiLiteModel', 'geminiSafe', 'aiUsage']; // не сохраняются в файл и не перезаписываются при импорте
+// Не сохраняются в файл и не перезаписываются при загрузке копии: ключ и данные этого устройства
+// (aiTimes — сколько длились запросы к AI именно на этом устройстве; раньше копия их стирала).
+const SECRET_SETTINGS = ['geminiKey', 'geminiModel', 'geminiLiteModel', 'geminiSafe', 'aiUsage', 'aiTimes'];
 const FORMAT = 'student-planner-backup';
 
 async function collect() {
