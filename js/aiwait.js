@@ -34,7 +34,7 @@ async function rememberTime(kind, sec) {
 // Запустить работу с AI и показать окно ожидания.
 // job(ai) — асинхронная функция; внутри неё:
 //   ai.stage('Готовлю картинку…')                  — свой текст этапа
-//   await ai.generate(parts, schema, { maxTokens }) — запрос к Gemini (с отменой и этапами)
+//   await ai.generate(parts, schema) — запрос к Gemini (с отменой и этапами)
 export async function runAI(kind, job) {
   const dlg = $('#ai-wait');
   const texts = TEXTS[kind];

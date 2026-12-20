@@ -4,3 +4,6 @@
 # Локальные настройки Claude Code (зависят от этого компьютера)
 .claude/settings.local.json
 .claude/launch.json
+
+# Тестовый ключ Gemini — только на этом компьютере, никогда не в git
+.env

@@ -2,7 +2,7 @@
 import * as db from './db.js';
 import * as D from './dates.js';
 import { $, el, showMsg, makeTimePicker } from './ui.js';
-import { testKey, usageToday } from './gemini.js';
+import { testKey, usageToday, pingGemini } from './gemini.js';
 import { confirmDanger } from './dialogs.js';
 import { initBackup, resetBackupStatus } from './backup.js';
 import {
@@ -122,6 +122,7 @@ export async function openSettings() {
   $('#key-delete').hidden = !key;
   showMsg($('#key-status'), key ? 'Ключ сохранён на этом устройстве.' : 'Ключ ещё не добавлен.');
   $('#key-status').className = 'hint';
+  $('#ping-status').hidden = true;
   await renderUsage();
   const day = await getDayBounds();
   dayStart.setValue(day.start);
@@ -173,6 +174,39 @@ export function initSettings(state) {
     } catch (err) {
       status.className = 'error';
       showMsg(status, `Ключ сохранён, но проверка не прошла: ${err.message}`);
+    }
+  });
+
+  // Проверка связи: короткий текстовый запрос к модели (1 запрос из лимита)
+  $('#key-ping').addEventListener('click', async () => {
+    const box = $('#ping-status');
+    const btn = $('#key-ping');
+    box.hidden = false;
+    box.className = 'hint';
+    box.textContent = 'Отправляю запрос «ответь OK»…';
+    btn.disabled = true;
+    try {
+      const r = await pingGemini();
+      box.innerHTML = '';
+      box.className = r.ok ? 'hint' : 'error';
+      box.append(r.ok ? `✓ Связь есть. Gemini ответил: «${r.text}»` : `✗ ${r.message || 'Gemini ответил пустым текстом.'}`);
+      const pre = el('pre', { class: 'err-details', hidden: true, textContent: r.details });
+      const more = el('button', {
+        type: 'button',
+        class: 'link-btn',
+        textContent: 'Подробности',
+        onclick: () => {
+          pre.hidden = !pre.hidden;
+          more.textContent = pre.hidden ? 'Подробности' : 'Скрыть подробности';
+        },
+      });
+      box.append(' ', more, pre);
+    } catch (err) {
+      box.className = 'error';
+      box.textContent = err.message;
+    } finally {
+      btn.disabled = false;
+      await renderUsage();
     }
   });
 

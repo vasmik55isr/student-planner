@@ -1,11 +1,9 @@
 // Связь с Google Gemini.
 // Ключ берётся из настроек на устройстве и отправляется только в Google (в заголовке, не в адресе).
 //
-// Почему ответ читается «потоком» (streamGenerateContent):
-// обычный запрос молчит, пока модель не закончит весь ответ. Если это дольше ~60 секунд,
-// Safari на iPhone (и посредники в сети, например iCloud Private Relay) обрывают «молчащее»
-// соединение — Google при этом считает запрос успешным, а приложение получает ошибку.
-// В потоковом режиме Google присылает ответ кусочками по мере готовности, соединение не молчит.
+// Запрос — обычный generateContent (как до 15.12, когда импорт работал):
+// без потока, без настроек размышлений и без ограничения длины ответа.
+// Потоковый режим и эти настройки 15.12 сломали распознавание, поэтому их больше нет.
 
 import * as db from './db.js';
 
@@ -13,8 +11,8 @@ const BASE = 'https://generativelanguage.googleapis.com/v1beta';
 const FALLBACK_MODEL = 'gemini-flash-latest';
 const MAX_IMAGE_SIDE = 2400;              // большие фото уменьшаем, чтобы запрос был быстрее
 const MAX_PDF_BYTES = 15 * 1024 * 1024;
-export const TIMEOUT_MS = 120 * 1000;     // сколько ждём одну попытку
-export const RETRY_PAUSES = [3000];      // пауза перед повтором при 503 (только 1 повтор — бережём дневной лимит)
+export const TIMEOUT_MS = 180 * 1000;     // сколько ждём одну попытку
+const RETRY_PAUSE_MS = 3000;              // пауза перед единственным повтором при 503
 export const DAILY_LIMIT = 20;            // запросов в день на бесплатном тарифе
 
 // kind: 'nokey' | 'key' | 'overloaded' | 'daily' | 'minute' | 'timeout' | 'format' | 'network' | 'canceled' | 'other'
@@ -124,25 +122,10 @@ export async function pickModel(key, force = false) {
   return model;
 }
 
-// Запасная облегчённая модель (Flash-Lite) — у неё свой отдельный лимит. null — если её нет.
-async function pickLiteModel(key) {
-  const cached = await db.getSetting('geminiLiteModel');
-  if (cached) return cached;
-  let names;
-  try { names = await listModels(key); } catch { return null; }
-  const stable = names.filter((n) => /^gemini-\d+(\.\d+)?-flash-lite$/.test(n)).sort(newestFirst);
-  const preview = names.filter((n) => /^gemini-\d+(\.\d+)?-flash-lite-preview[\w-]*$/.test(n)).sort(newestFirst);
-  const model = stable[0]
-    || (names.includes('gemini-flash-lite-latest') ? 'gemini-flash-lite-latest' : null)
-    || preview[0]
-    || null;
-  if (model) await db.setSetting('geminiLiteModel', model);
-  return model;
-}
-
 // Проверка ключа: возвращает название модели или выбрасывает понятную ошибку
+// (запрашивает только список моделей — запрос к модели не тратится)
 export const testKey = async (key) => {
-  await db.removeSetting('geminiLiteModel');
+  await db.removeSetting('geminiLiteModel'); // настройки от версии 15.12 больше не нужны
   await db.removeSetting('geminiSafe');
   return pickModel(key, true);
 };
@@ -160,7 +143,7 @@ async function countRequest(model) {
   await db.setSetting('aiUsage', { day, perModel });
 }
 
-// { main: запросы к основной модели, lite: к запасной, limit, reset: '10:00' }
+// { main: запросы к основной модели, lite: к облегчённой (было до 20.12), limit, reset: '10:00' }
 export async function usageToday() {
   const u = (await db.getSetting('aiUsage')) || {};
   const perModel = u.day === quotaDay() ? u.perModel || {} : {};
@@ -172,121 +155,22 @@ export async function usageToday() {
   return { main, lite, limit: DAILY_LIMIT, reset: dailyResetTime() };
 }
 
-// ---------- Параметры запроса ----------
-// По документации Gemini API:
-//  • gemini-3.8-flash НЕ поддерживает уровень размышлений «minimal» (только low/medium/high) —
-//    из-за этого были ошибки 400. Берём LOW — самый низкий уровень, который есть у всех Flash 3.x.
-//  • Flash-Lite по умолчанию думает минимально — ему ничего не указываем.
-//  • У Gemini 2.x размышления выключаются бюджетом 0.
-//  • responseSchema — устаревшее поле, вместо него responseJsonSchema (обычная JSON-схема).
-//  • temperature новые модели игнорируют — не отправляем.
-function thinkingFor(model) {
-  if (isLite(model)) return null;
-  const v = modelVersion(model);
-  if (v >= 3) return { thinkingLevel: 'LOW' };
-  if (v >= 2.5) return { thinkingBudget: 0 };
-  return null; // неизвестная версия (например, gemini-flash-latest) — по умолчанию
-}
-
-// Схема в стиле Gemini (type: 'OBJECT') → обычная JSON-схема (type: 'object')
-export function toJsonSchema(s) {
-  if (Array.isArray(s)) return s.map(toJsonSchema);
-  if (!s || typeof s !== 'object') return s;
-  const out = {};
-  for (const [k, v] of Object.entries(s)) {
-    if (k === 'type' && typeof v === 'string') out.type = v.toLowerCase();
-    else if (k === 'properties') out.properties = Object.fromEntries(Object.entries(v).map(([n, x]) => [n, toJsonSchema(x)]));
-    else out[k] = toJsonSchema(v);
-  }
-  return out;
-}
-
-// safe = «простой» запрос: только JSON-режим и схема (после ошибки 400)
-function generationConfig(model, schema, maxTokens, safe) {
-  const cfg = { responseMimeType: 'application/json', responseJsonSchema: toJsonSchema(schema) };
-  if (safe) return cfg;
-  cfg.maxOutputTokens = maxTokens;
-  const t = thinkingFor(model);
-  if (t) cfg.thinkingConfig = t;
-  return cfg;
-}
-
 const sleep = (ms, signal) => new Promise((resolve, reject) => {
   const t = setTimeout(resolve, ms);
   signal?.addEventListener('abort', () => { clearTimeout(t); reject(new DOMException('', 'AbortError')); }, { once: true });
 });
 
-// ---------- Чтение потока ----------
-// Google присылает события вида «data: {...}» и пустую строку между ними.
-// Собираем текст ответа (без «мыслей»), причину окончания и ошибку, если она пришла внутри потока.
-function makeStreamParser(state, onStatus) {
-  let buf = '';
-  let dataLines = [];
-  const handleChunk = (chunk) => {
-    state.chunks++;
-    if (chunk.error) { state.streamError = chunk.error; return; }
-    const cand = chunk.candidates?.[0];
-    if (cand?.finishReason) state.finishReason = cand.finishReason;
-    if (chunk.promptFeedback?.blockReason) state.finishReason = chunk.promptFeedback.blockReason;
-    if (chunk.usageMetadata) state.usage = chunk.usageMetadata;
-    for (const p of cand?.content?.parts || []) {
-      if (p.thought || typeof p.text !== 'string' || !p.text) continue;
-      if (!state.text) onStatus({ phase: 'writing' });
-      state.text += p.text;
-    }
-  };
-  const dispatch = () => {
-    if (!dataLines.length) return;
-    const payload = dataLines.join('\n').trim();
-    dataLines = [];
-    if (!payload || payload === '[DONE]') return;
-    try { handleChunk(JSON.parse(payload)); } catch { state.badChunks++; }
-  };
-  const line = (l) => {
-    if (l === '') return dispatch();
-    if (l.startsWith('data:')) dataLines.push(l.slice(5).replace(/^ /, ''));
-  };
-  return {
-    feed(str) {
-      if (state.raw.length < 600) state.raw += str.slice(0, 600 - state.raw.length);
-      state.rawAll += str;
-      buf += str;
-      const lines = buf.split(/\r?\n/);
-      buf = lines.pop();
-      lines.forEach(line);
-    },
-    end() {
-      if (buf) line(buf);
-      buf = '';
-      dispatch();
-      // Ответ пришёл не потоком, а обычным JSON — тоже разбираем
-      if (!state.chunks && state.rawAll.trim()) {
-        try {
-          const j = JSON.parse(state.rawAll);
-          (Array.isArray(j) ? j : [j]).forEach(handleChunk);
-        } catch { /* не JSON */ }
-      }
-    },
-  };
-}
-
-async function readStream(res, parser) {
-  if (res.body && res.body.getReader) {
-    const reader = res.body.getReader();
-    const dec = new TextDecoder();
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      parser.feed(dec.decode(value, { stream: true }));
-    }
-    parser.feed(dec.decode());
-  } else {
-    parser.feed(await res.text());
+// Размер картинок/файлов в запросе, КБ (base64 → байты)
+function inlineKB(parts) {
+  let bytes = 0;
+  for (const p of parts) {
+    const d = p.inline_data?.data || p.inlineData?.data;
+    if (d) bytes += Math.floor((d.length * 3) / 4);
   }
-  parser.end();
+  return Math.round(bytes / 1024);
 }
 
-// Одна попытка = один запрос к Google. Возвращает state или бросает GeminiError.
+// Одна попытка = один запрос generateContent. Возвращает JSON ответа Google или бросает GeminiError.
 // В rec записывается, чем закончилась попытка (для «Подробностей»).
 async function attempt(model, key, body, signal, onStatus, rec) {
   const ctrl = new AbortController();
@@ -294,183 +178,164 @@ async function attempt(model, key, body, signal, onStatus, rec) {
   const timer = setTimeout(() => { timedOut = true; ctrl.abort(); }, TIMEOUT_MS);
   const onUserAbort = () => ctrl.abort();
   signal?.addEventListener('abort', onUserAbort, { once: true });
-  const state = { text: '', finishReason: '', usage: null, streamError: null, badChunks: 0, chunks: 0, raw: '', rawAll: '' };
+  // Ответ приходит целиком в конце, поэтому этап «AI читает…» показываем через пару секунд
+  const thinkTimer = setTimeout(() => onStatus({ phase: 'thinking' }), 1500);
   const started = Date.now();
-  const fail = (message, info) => new GeminiError(message, info);
   const broken = (e) => {
-    if (signal?.aborted) { rec.source = 'canceled'; return fail('Отменено.', { kind: 'canceled' }); }
+    if (signal?.aborted) { rec.source = 'canceled'; return new GeminiError('Отменено.', { kind: 'canceled' }); }
     if (timedOut) {
       rec.source = 'timeout';
-      return fail(`AI отвечает слишком долго (больше ${TIMEOUT_MS / 1000} секунд). Возможно, Google перегружен — попробуйте позже.`,
+      return new GeminiError(`AI отвечает слишком долго (больше ${TIMEOUT_MS / 1000} секунд). Попробуйте ещё раз позже.`,
         { kind: 'timeout' });
     }
-    rec.source = rec.status ? 'cut' : 'network'; // код уже пришёл — значит, оборвался сам поток ответа
+    rec.source = rec.status ? 'cut' : 'network';
     rec.detail = String(e?.message || e || '');
-    return fail('Соединение с Google оборвалось. Проверьте интернет и не сворачивайте приложение, пока AI отвечает.',
+    return new GeminiError('Соединение с Google оборвалось. Проверьте интернет и не сворачивайте приложение, пока AI отвечает.',
       { kind: 'network', detail: rec.detail });
   };
   try {
     onStatus({ phase: 'sending', model });
     await countRequest(model);
     let res;
+    let raw;
     try {
-      res = await fetch(`${BASE}/models/${model}:streamGenerateContent?alt=sse`, {
+      res = await fetch(`${BASE}/models/${model}:generateContent`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
         body: JSON.stringify(body),
         signal: ctrl.signal,
       });
+      rec.status = res.status;
+      raw = await res.text();
     } catch (e) {
       throw broken(e);
     }
-    rec.status = res.status;
+    rec.snippet = raw.slice(0, 400);
     if (!res.ok) {
-      const raw = await res.text().catch(() => '');
       const msg = errorMessage(raw);
       rec.source = msg ? 'google' : 'http';
       rec.detail = msg;
-      rec.snippet = raw.slice(0, 400);
       const [kind, text] = httpError(res.status, msg, raw);
-      throw fail(text, { kind, status: res.status, detail: msg });
+      throw new GeminiError(text, { kind, status: res.status, detail: msg });
     }
-    onStatus({ phase: 'thinking' });
-    const parser = makeStreamParser(state, onStatus);
+    let data;
     try {
-      await readStream(res, parser);
-    } catch (e) {
-      parser.end();
-      // Поток оборвался, но если весь JSON уже пришёл — принимаем ответ
-      if (!signal?.aborted && !timedOut && isCompleteJSON(state.text)) {
-        rec.source = 'ok-cut';
-        return state;
-      }
-      rec.snippet = (state.text || state.raw).slice(0, 400);
-      throw broken(e);
+      data = JSON.parse(raw);
+    } catch {
+      rec.source = 'http';
+      throw new GeminiError('Пришёл ответ не от Google (не JSON). Проверьте интернет и попробуйте ещё раз.', { kind: 'network' });
     }
-    rec.snippet = (state.text || state.raw).slice(0, 400);
-    if (state.streamError) {
-      const code = state.streamError.code || 0;
-      rec.source = 'google-stream';
-      rec.status = code;
-      rec.detail = state.streamError.message || '';
-      const [kind, text] = httpError(code, rec.detail, JSON.stringify(state.streamError));
-      throw fail(text, { kind, status: code, detail: rec.detail });
-    }
-    rec.source = state.finishReason ? 'ok' : 'ok-nofinish';
-    return state;
+    const cand = data.candidates?.[0];
+    rec.finishReason = cand?.finishReason || data.promptFeedback?.blockReason || '';
+    rec.usage = data.usageMetadata || null;
+    rec.text = (cand?.content?.parts || []).filter((p) => !p.thought && typeof p.text === 'string').map((p) => p.text).join('');
+    rec.snippet = rec.text ? rec.text.slice(0, 400) : rec.snippet;
+    rec.source = 'ok';
+    return data;
   } finally {
     clearTimeout(timer);
+    clearTimeout(thinkTimer);
     signal?.removeEventListener('abort', onUserAbort);
     rec.ms = Date.now() - started;
-    rec.finishReason = state.finishReason;
-    rec.usage = state.usage;
   }
 }
 
-function isCompleteJSON(text) {
-  try { JSON.parse(cleanJSON(text)); return !!text.trim(); } catch { return false; }
-}
-const cleanJSON = (t) => t.trim().replace(/^```(?:json)?\s*|\s*```$/g, '');
-
-// Отправить запрос и получить ответ в виде JSON по заданной схеме.
-// options: { maxTokens, signal (отмена), onStatus({ phase, ... }) }
-// phase: sending → thinking → writing; retry (повтор после 503); fallback (запасная модель); checking
-// Сколько запросов максимум: основная модель + 1 повтор при 503 + 1 запрос к запасной модели.
-// (Плюс один «простой» запрос, если Google ответил 400 на настройки модели.)
-export async function generateJSON(parts, schema, { maxTokens = 8192, signal, onStatus = () => {} } = {}) {
-  const key = await getApiKey();
-  if (!key) throw new GeminiError('Сначала добавьте ключ Gemini в Настройках.', { kind: 'nokey' });
-
+// Запрос с повторами: при 404 — заново выбрать модель, при 503 (и других 5xx) — 1 повтор через 3 сек.
+// Возвращает { rec, attempts, model, elapsedMs }.
+async function request(key, body, { signal, onStatus = () => {}, kb = 0 } = {}) {
   const started = Date.now();
   const attempts = [];
-  const safeModels = (await db.getSetting('geminiSafe')) || {};
   let model = await pickModel(key);
-  let retries = 0;
-  let triedLite = false;
+  let retried = false;
   let repicked = false;
-  let state;
-
   for (;;) {
-    const safe = !!safeModels[model];
-    const rec = { model, safe, status: null, source: '', ms: 0 };
+    const rec = { model, status: null, source: '', ms: 0, kb };
     attempts.push(rec);
     try {
-      state = await attempt(model, key, { contents: [{ role: 'user', parts }], generationConfig: generationConfig(model, schema, maxTokens, safe) },
-        signal, onStatus, rec);
-      break;
+      await attempt(model, key, body, signal, onStatus, rec);
+      return { rec, attempts, model, elapsedMs: Date.now() - started };
     } catch (err) {
       if (!(err instanceof GeminiError)) throw err;
       Object.assign(err, { attempts, model, elapsedMs: Date.now() - started });
       if (err.kind === 'canceled') throw err;
-      // Модель устарела — выбираем заново
-      if (err.status === 404 && !repicked && !isLite(model)) {
+      if (err.status === 404 && !repicked) { // модель устарела — выбираем заново
         repicked = true;
         model = await pickModel(key, true);
         continue;
       }
-      // Google не принял настройки запроса — один раз пробуем самый простой запрос и запоминаем это
-      if (err.status === 400 && err.kind !== 'key' && !safe) {
-        safeModels[model] = true;
-        await db.setSetting('geminiSafe', safeModels);
+      if (err.status >= 500 && !retried) {
+        retried = true;
+        onStatus({ phase: 'retry', attempt: 1, of: 1, waitMs: RETRY_PAUSE_MS });
+        try { await sleep(RETRY_PAUSE_MS, signal); } catch { throw new GeminiError('Отменено.', { kind: 'canceled', attempts }); }
         continue;
-      }
-      if (err.status === 503 || (err.kind === 'overloaded' && err.status >= 500)) {
-        if (retries < RETRY_PAUSES.length) {
-          const waitMs = RETRY_PAUSES[retries];
-          retries++;
-          onStatus({ phase: 'retry', attempt: retries, of: RETRY_PAUSES.length, waitMs });
-          try { await sleep(waitMs, signal); } catch { throw new GeminiError('Отменено.', { kind: 'canceled', attempts }); }
-          continue;
-        }
-        if (!triedLite) {
-          triedLite = true;
-          const lite = await pickLiteModel(key);
-          if (lite && lite !== model) {
-            model = lite;
-            onStatus({ phase: 'fallback', model });
-            continue;
-          }
-        }
       }
       throw err;
     }
   }
+}
 
+const cleanJSON = (t) => t.trim().replace(/^```(?:json)?\s*|\s*```$/g, '');
+
+// Отправить запрос и получить ответ в виде JSON по заданной схеме.
+// Тело запроса — как до 15.12: contents + generationConfig { responseMimeType, responseSchema }.
+// options: { signal (отмена), onStatus({ phase, ... }) }
+// phase: sending → thinking; retry (повтор после 503); checking
+export async function generateJSON(parts, schema, { signal, onStatus = () => {} } = {}) {
+  const key = await getApiKey();
+  if (!key) throw new GeminiError('Сначала добавьте ключ Gemini в Настройках.', { kind: 'nokey' });
+  const body = {
+    contents: [{ role: 'user', parts }],
+    generationConfig: { responseMimeType: 'application/json', responseSchema: schema },
+  };
+  const r = await request(key, body, { signal, onStatus, kb: inlineKB(parts) });
   onStatus({ phase: 'checking' });
-  const last = attempts[attempts.length - 1];
-  const done = { attempts, model, status: last.status, elapsedMs: Date.now() - started, lastAttemptMs: last.ms, usedLite: isLite(model) };
-  const text = cleanJSON(state.text);
+  const { rec } = r;
+  const done = { attempts: r.attempts, model: r.model, status: rec.status, elapsedMs: r.elapsedMs, lastAttemptMs: rec.ms };
+  console.info('Gemini:', rec.status, rec.finishReason, rec.usage, `${rec.kb} КБ`);
+  const text = cleanJSON(rec.text || '');
   if (!text) {
-    const why = state.finishReason && state.finishReason !== 'STOP' ? ` (причина: ${state.finishReason})` : '';
+    rec.source = 'empty';
+    const why = rec.finishReason && rec.finishReason !== 'STOP' ? ` (причина: ${rec.finishReason})` : '';
     throw new GeminiError(`AI не вернул ответ${why}. Попробуйте ещё раз или другой файл.`, { ...done, kind: 'format' });
   }
   try {
     return { data: JSON.parse(text), info: done };
   } catch {
-    let why = '';
-    if (state.finishReason === 'MAX_TOKENS') why = ' Ответ оборвался: он оказался слишком длинным.';
-    else if (!state.finishReason) {
-      last.source = 'cut';
-      throw new GeminiError('Соединение оборвалось до конца ответа. Попробуйте ещё раз.', { ...done, kind: 'network' });
-    }
+    rec.source = 'badjson';
+    const why = rec.finishReason === 'MAX_TOKENS' ? ' Ответ оборвался: он оказался слишком длинным.' : '';
     throw new GeminiError(`AI ответил в неверном формате.${why} Попробуйте ещё раз.`, { ...done, kind: 'format' });
   }
 }
 
+// Проверка связи: короткий текстовый запрос «ответь OK» (тратит 1 запрос из дневного лимита).
+// Возвращает { ok, text, details }; не бросает ошибок, кроме отсутствия ключа.
+export async function pingGemini() {
+  const key = await getApiKey();
+  if (!key) throw new GeminiError('Сначала добавьте ключ Gemini в Настройках.', { kind: 'nokey' });
+  const body = { contents: [{ role: 'user', parts: [{ text: 'Reply with exactly one word: OK' }] }] };
+  try {
+    const r = await request(key, body);
+    const info = { kind: 'ping', attempts: r.attempts, model: r.model, status: r.rec.status, elapsedMs: r.elapsedMs };
+    return { ok: !!r.rec.text.trim(), text: r.rec.text.trim(), details: errorDetails(info) };
+  } catch (err) {
+    if (!(err instanceof GeminiError)) throw err;
+    return { ok: false, text: '', message: err.message, details: errorDetails(err) };
+  }
+}
+
 const SOURCE_TEXT = {
-  ok: 'ответ получен полностью',
-  'ok-nofinish': 'ответ получен (без отметки об окончании)',
-  'ok-cut': 'поток оборвался, но ответ уже пришёл целиком',
-  cut: 'поток оборвался до конца ответа',
+  ok: 'ответ получен',
+  empty: 'ответ получен, но в нём нет текста',
+  badjson: 'ответ получен, но это не JSON',
+  cut: 'соединение оборвалось во время ответа',
   google: 'ошибка от Google (JSON)',
-  'google-stream': 'ошибка от Google внутри потока (JSON)',
-  http: 'ошибка НЕ от Google (ответ не JSON — прокси/сеть)',
+  http: 'ответ НЕ от Google (не JSON — прокси/сеть)',
   network: 'соединение оборвалось (ответа от Google нет)',
   timeout: `нет ответа за ${TIMEOUT_MS / 1000} сек`,
   canceled: 'отменено',
 };
 
-// Текст для кнопки «Подробности» (без ключа)
+// Текст для кнопки «Подробности» (ключа здесь нет и быть не может)
 export function errorDetails(err) {
   const lines = [];
   lines.push(`Тип: ${err.kind || 'other'}`);
@@ -480,16 +345,24 @@ export function errorDetails(err) {
   if (att.length) {
     lines.push(`Попыток (запросов к Google): ${att.length}`);
     att.forEach((a, i) => {
-      lines.push(`  ${i + 1}) ${a.model}${a.safe ? ' (простой запрос)' : ''} — код ${a.status ?? 'нет'}, `
-        + `${SOURCE_TEXT[a.source] || a.source || '?'}, ${(a.ms / 1000).toFixed(1)} сек`
-        + `${a.finishReason ? `, окончание ${a.finishReason}` : ''}`);
+      lines.push(`  ${i + 1}) ${a.model} — код ${a.status ?? 'нет'}, `
+        + `${SOURCE_TEXT[a.source] || a.source || '?'}, ${(a.ms / 1000).toFixed(1)} сек`);
     });
   }
   if (err.elapsedMs != null) lines.push(`Ожидание всего: ${Math.round(err.elapsedMs / 1000)} сек`);
   const lastA = att[att.length - 1];
-  if (lastA?.usage) {
+  if (lastA) {
+    lines.push(`Отправлено картинок/файлов: ${lastA.kb ? `${lastA.kb} КБ` : 'нет'}`);
+    lines.push(`finishReason: ${lastA.finishReason || 'нет'}`);
     const u = lastA.usage;
-    lines.push(`Токены: вход ${u.promptTokenCount ?? '?'}, ответ ${u.candidatesTokenCount ?? '?'}, размышления ${u.thoughtsTokenCount ?? 0}`);
+    if (u) {
+      lines.push(`Токены (usageMetadata): вход ${u.promptTokenCount ?? '?'}, ответ ${u.candidatesTokenCount ?? 0}, `
+        + `размышления ${u.thoughtsTokenCount ?? 0}, всего ${u.totalTokenCount ?? '?'}`);
+      const mod = (u.promptTokensDetails || []).map((d) => `${d.modality} ${d.tokenCount}`).join(', ');
+      if (mod) lines.push(`  вход по видам: ${mod}`);
+    } else {
+      lines.push('Токены (usageMetadata): Google их не прислал');
+    }
   }
   const detail = err.detail || lastA?.detail;
   if (detail) lines.push(`Сообщение: ${detail}`);
@@ -513,7 +386,7 @@ function readAsBase64(file) {
 export async function fileToPart(file) {
   if (file.type === 'application/pdf') {
     if (file.size > MAX_PDF_BYTES) throw new GeminiError('PDF слишком большой (больше 15 МБ).', { kind: 'other' });
-    return { inlineData: { mimeType: 'application/pdf', data: await readAsBase64(file) } };
+    return { inline_data: { mime_type: 'application/pdf', data: await readAsBase64(file) } };
   }
   const url = URL.createObjectURL(file);
   try {
@@ -531,8 +404,10 @@ export async function fileToPart(file) {
     g.fillStyle = '#fff';
     g.fillRect(0, 0, canvas.width, canvas.height);
     g.drawImage(img, 0, 0, canvas.width, canvas.height);
-    const data = canvas.toDataURL('image/jpeg', 0.92).split(',')[1];
-    return { inlineData: { mimeType: 'image/jpeg', data } };
+    const data = canvas.toDataURL('image/jpeg', 0.92).split(',')[1] || '';
+    // Пустой холст (например, iPhone не смог нарисовать картинку) — не отправляем «пустышку»
+    if (data.length < 2000) throw new GeminiError('Не удалось подготовить картинку. Попробуйте другой скриншот.', { kind: 'other' });
+    return { inline_data: { mime_type: 'image/jpeg', data } };
   } finally {
     URL.revokeObjectURL(url);
   }
